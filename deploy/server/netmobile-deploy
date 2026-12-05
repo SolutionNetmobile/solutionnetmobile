@@ -172,7 +172,9 @@ deploy() {
     as_app "$PHP" "$release/artisan" db:seed --class=RolesAndPermissionsSeeder --force --no-interaction
   fi
 
-  # 6. Liens et caches
+  # 6. Liens et caches (le cache applicatif est vidé : les contenus publics en cache
+  #    ne doivent pas garder la structure des tables d’avant les migrations)
+  as_app "$PHP" "$release/artisan" cache:clear >/dev/null
   as_app "$PHP" "$release/artisan" storage:link --force >/dev/null
   as_app "$PHP" "$release/artisan" optimize >/dev/null
   as_app "$PHP" "$release/artisan" filament:optimize >/dev/null

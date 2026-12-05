@@ -100,13 +100,51 @@ git checkout prod && git merge --ff-only recette && git push origin prod
 Retour arrière : `sudo -u deploy sudo netmobile-deploy prod rollback`.
 État : `sudo -u deploy sudo netmobile-deploy prod status`.
 
+## Mise à jour « IA » (une seule fois)
+
+La recette et la production partagent pour l'instant le même serveur : un seul script `netmobile-deploy`
+(dans `/usr/local/bin`, commun aux deux), un vhost Nginx et une base de données par environnement.
+
+Le premier déploiement qui contient les fonctions IA crée les tables et la permission `ai.use` sans intervention.
+Deux fichiers du serveur ne sont en revanche installés que par `install.sh` : les vhosts Nginx (délai de 150 s pour
+les demandes IA) et le script `netmobile-deploy` (qui vide désormais le cache après les migrations).
+
+**Après le premier déploiement en recette** : script commun et vhost de la recette, depuis la release en ligne.
+
+```bash
+R=/var/www/netmobile/recette/current/deploy/server
+sudo install -m 755 $R/netmobile-deploy /usr/local/bin/netmobile-deploy
+sudo install -m 644 $R/nginx-recette.conf /etc/nginx/sites-available/netmobile-recette.conf
+sudo nginx -t && sudo systemctl reload nginx
+sudo -u netmobile-recette php8.5 /var/www/netmobile/recette/current/artisan cache:clear
+```
+
+**Après le premier déploiement en production** : le script est déjà à jour, seul le vhost reste à installer.
+
+```bash
+P=/var/www/netmobile/prod/current/deploy/server
+sudo install -m 644 $P/nginx-prod.conf /etc/nginx/sites-available/netmobile-prod.conf
+sudo nginx -t && sudo systemctl reload nginx
+sudo -u netmobile-prod php8.5 /var/www/netmobile/prod/current/artisan cache:clear
+```
+
+Le cache vidé est celui de l'environnement seul (il est rangé dans sa propre base).
+
+Puis, dans chaque environnement, connecté en super administrateur, ouvrir **Paramètres › IA** : coller la fiche
+de raccordement et la clé API, puis enregistrer. Tant que ce n'est pas fait, les boutons IA et l'indicateur du
+tableau de bord restent masqués. Faire une première demande réelle en recette avant la production.
+
+**Budget** : chaque environnement compte ses dépenses dans sa propre base, avec le plafond de sa propre fiche.
+Utiliser un espace de travail et une clé API distincts pour la recette et pour la production (deux fiches) ;
+avec une même clé, la dépense réelle pourrait atteindre la somme des deux plafonds.
+
 ---
 
 # Déploiement manuel (autre serveur)
 
 ## Serveur requis
 
-- PHP 8.4.1 ou plus (FPM) avec `intl`, `pdo_mysql`, `gd` (WebP), `mbstring`, `fileinfo`, `zip`, `opcache`.
+- PHP 8.4.1 ou plus (FPM ; 8.5 sur le serveur actuel et en CI) avec `intl`, `pdo_mysql`, `gd` (WebP), `mbstring`, `fileinfo`, `zip`, `opcache`.
 - MariaDB 10.6 ou plus (InnoDB, utf8mb4).
 - Nginx ou Apache avec la racine web sur le dossier `public/`.
 - Composer 2, et Node.js 20 ou plus (uniquement pour compiler les assets, en CI ou sur le serveur).
@@ -206,9 +244,10 @@ server {
     }
 
     location ~ \.php$ {
-        fastcgi_pass unix:/run/php/php8.4-fpm.sock;
+        fastcgi_pass unix:/run/php/php8.5-fpm.sock;
         fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
         include fastcgi_params;
+        fastcgi_read_timeout 150s;   # demandes IA (2 essais de 60 s)
     }
 
     # Aucun script ne doit être exécuté depuis les médias téléversés
@@ -238,6 +277,7 @@ composer install --no-dev --optimize-autoloader
 npm ci && npm run build
 php artisan migrate --force
 php artisan db:seed --class=RolesAndPermissionsSeeder --force   # si de nouvelles permissions ont été ajoutées
+php artisan cache:clear
 php artisan optimize && php artisan filament:optimize
 php artisan up
 ```
