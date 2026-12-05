@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['title', 'slug', 'excerpt', 'content', 'icon', 'image', 'sort_order', 'is_published', 'meta_title', 'meta_description'])]
+#[Fillable(['title', 'slug', 'excerpt', 'content', 'icon', 'image', 'image_alt', 'sort_order', 'is_published', 'meta_title', 'meta_description'])]
 class Prestation extends Model
 {
     /** @use HasFactory<PrestationFactory> */

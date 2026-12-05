@@ -20,7 +20,7 @@
 
     <article class="container-site pb-16 sm:pb-20">
         @if ($page->image_url)
-            <img src="{{ $page->image_url }}" alt="" loading="lazy" decoding="async" class="mb-10 aspect-[21/9] w-full max-w-4xl rounded-[var(--radius-card)] object-cover">
+            <img src="{{ $page->image_url }}" alt="{{ $page->image_alt ?? '' }}" loading="lazy" decoding="async" class="mb-10 aspect-[21/9] w-full max-w-4xl rounded-[var(--radius-card)] object-cover">
         @endif
         @if ($page->slug === \App\Models\Page::LEGAL_NOTICE)
             @php

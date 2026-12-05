@@ -2,7 +2,7 @@
 
 @php
     $logo = $client->logo_url
-        ? '<img src="'.e($client->logo_url).'" alt="'.e($client->name).'" loading="lazy" decoding="async" class="h-11 w-auto max-w-[10rem] object-contain">'
+        ? '<img src="'.e($client->logo_url).'" alt="'.e(filled($client->logo_alt ?? null) ? $client->logo_alt : $client->name).'" loading="lazy" decoding="async" class="h-11 w-auto max-w-[10rem] object-contain">'
         : '<span class="text-sm font-semibold tracking-wide text-muted uppercase">'.e($client->name).'</span>';
 @endphp
 

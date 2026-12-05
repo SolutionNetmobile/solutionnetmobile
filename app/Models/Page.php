@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['title', 'slug', 'content', 'image', 'meta_title', 'meta_description', 'status', 'published_at'])]
+#[Fillable(['title', 'slug', 'content', 'image', 'image_alt', 'meta_title', 'meta_description', 'status', 'published_at'])]
 class Page extends Model
 {
     /** Slug of the legal notice page, linked from the footer. */

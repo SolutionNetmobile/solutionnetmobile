@@ -4,6 +4,8 @@ namespace App\Providers;
 
 use App\Enums\Role;
 use App\Models\User;
+use App\Services\Ai\AnthropicClaudeGateway;
+use App\Services\Ai\ClaudeGateway;
 use App\Services\PublicContentService;
 use App\Services\SettingsService;
 use Illuminate\Auth\Events\Login;
@@ -25,6 +27,12 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->app->singleton(SettingsService::class);
         $this->app->singleton(PublicContentService::class);
+
+        $this->app->bind(ClaudeGateway::class, fn (): ClaudeGateway => new AnthropicClaudeGateway(
+            baseUrl: config('ai.base_url'),
+            timeoutSeconds: (float) config('ai.timeout'),
+            maxRetries: (int) config('ai.max_retries'),
+        ));
     }
 
     /**

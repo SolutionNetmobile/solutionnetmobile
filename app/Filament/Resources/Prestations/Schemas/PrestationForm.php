@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Prestations\Schemas;
 
+use App\Filament\Support\AiActions;
 use App\Filament\Support\Fields;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -26,6 +27,7 @@ class PrestationForm
                             Textarea::make('excerpt')
                                 ->label('Description courte')
                                 ->helperText('Affichée sur la carte de la page d’accueil.')
+                                ->hintAction(AiActions::excerpt())
                                 ->required()
                                 ->maxLength(500)
                                 ->rows(3)
@@ -42,7 +44,8 @@ class PrestationForm
                             TextInput::make('meta_title')
                                 ->label('Balise title')
                                 ->maxLength(70)
-                                ->helperText('Laisser vide pour utiliser le nom de la prestation.'),
+                                ->helperText('Laisser vide pour utiliser le nom de la prestation.')
+                                ->hintAction(AiActions::seo()),
                             Textarea::make('meta_description')
                                 ->label('Meta description')
                                 ->maxLength(160)
@@ -68,6 +71,11 @@ class PrestationForm
                         ->schema([
                             Fields::icon(),
                             Fields::image('image', 'prestations')->label('Image (facultative)'),
+                            TextInput::make('image_alt')
+                                ->label('Texte alternatif de l’image')
+                                ->helperText('Laisser vide pour utiliser le nom de la prestation.')
+                                ->maxLength(200)
+                                ->hintAction(AiActions::altText('image_alt')),
                         ]),
                 ])->columnSpan(['lg' => 1]),
             ]);

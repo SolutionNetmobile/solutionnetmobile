@@ -19,7 +19,7 @@ class PermissionsTest extends TestCase
             }
         }
 
-        $this->assertCount(28, $all);
+        $this->assertCount(29, $all);
     }
 
     public function test_roles_receive_the_expected_permissions(): void
@@ -30,6 +30,7 @@ class PermissionsTest extends TestCase
         $this->assertContains('prestations.update', $editor);
         $this->assertNotContains('contacts.view', $editor);
         $this->assertNotContains('settings.manage', $editor);
+        $this->assertContains('ai.use', $editor);
         $this->assertContains('contacts.export', $admin);
         $this->assertNotContains('roles.manage', $admin);
         $this->assertSame(array_keys(Permissions::all()), Permissions::forRole(Role::SuperAdmin));

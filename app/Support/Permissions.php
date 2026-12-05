@@ -43,6 +43,7 @@ final class Permissions
         'agency.manage' => 'Gérer la présentation de l’agence',
         'settings.manage' => 'Gérer les paramètres du site',
         'roles.manage' => 'Gérer les rôles et permissions',
+        'ai.use' => 'Utiliser les fonctions IA',
     ];
 
     /**
@@ -78,6 +79,7 @@ final class Permissions
             Role::Editor => [
                 ...self::moduleActions($contentModules),
                 'agency.manage',
+                'ai.use',
             ],
         };
     }

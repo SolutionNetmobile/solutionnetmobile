@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Clients\Schemas;
 
+use App\Filament\Support\AiActions;
 use App\Filament\Support\Fields;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -41,6 +42,11 @@ class ClientForm
                         Fields::image('logo', 'clients', allowSvg: true, maxKb: 2048)
                             ->label('Logo')
                             ->helperText('Format horizontal recommandé. Sans logo, le nom du client est affiché.'),
+                        TextInput::make('logo_alt')
+                            ->label('Texte alternatif du logo')
+                            ->helperText('Laisser vide pour utiliser le nom du client.')
+                            ->maxLength(200)
+                            ->hintAction(AiActions::altText('logo_alt')),
                         Toggle::make('is_active')->label('Affiché sur le site')->default(true),
                         TextInput::make('sort_order')
                             ->label('Ordre d’affichage')

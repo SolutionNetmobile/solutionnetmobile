@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Pages\Schemas;
 
 use App\Enums\PageStatus;
+use App\Filament\Support\AiActions;
 use App\Filament\Support\Fields;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
@@ -36,7 +37,8 @@ class PageForm
                             TextInput::make('meta_title')
                                 ->label('Balise title')
                                 ->maxLength(70)
-                                ->helperText('Laisser vide pour utiliser le titre de la page.'),
+                                ->helperText('Laisser vide pour utiliser le titre de la page.')
+                                ->hintAction(AiActions::seo()),
                             Textarea::make('meta_description')
                                 ->label('Meta description')
                                 ->maxLength(160)
@@ -63,6 +65,11 @@ class PageForm
                     Section::make('Image principale')
                         ->schema([
                             Fields::image('image', 'pages')->hiddenLabel(),
+                            TextInput::make('image_alt')
+                                ->label('Texte alternatif')
+                                ->helperText('Décrit l’image aux personnes qui ne la voient pas.')
+                                ->maxLength(200)
+                                ->hintAction(AiActions::altText('image_alt')),
                         ]),
                 ])->columnSpan(['lg' => 1]),
             ]);

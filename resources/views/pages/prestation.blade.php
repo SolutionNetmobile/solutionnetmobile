@@ -52,7 +52,7 @@
         <div class="container-site grid gap-12 lg:grid-cols-[minmax(0,1fr)_20rem]">
             <div>
                 @if ($prestation->image_url)
-                    <img src="{{ $prestation->image_url }}" alt="{{ $prestation->title }}" loading="lazy" decoding="async" class="mb-10 aspect-[16/9] w-full rounded-[var(--radius-card)] object-cover">
+                    <img src="{{ $prestation->image_url }}" alt="{{ filled($prestation->image_alt ?? null) ? $prestation->image_alt : $prestation->title }}" loading="lazy" decoding="async" class="mb-10 aspect-[16/9] w-full rounded-[var(--radius-card)] object-cover">
                 @endif
 
                 @if (filled($prestation->content))

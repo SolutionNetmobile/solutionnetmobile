@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['name', 'logo', 'description', 'website_url', 'sort_order', 'is_active'])]
+#[Fillable(['name', 'logo', 'logo_alt', 'description', 'website_url', 'sort_order', 'is_active'])]
 class Client extends Model
 {
     /** @use HasFactory<ClientFactory> */
