@@ -12,6 +12,7 @@ use App\Models\AiCustomer;
 use App\Services\Ai\AiUsageReport;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Livewire\Livewire;
+use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
 /**
@@ -112,6 +113,9 @@ class AiUsagePageTest extends TestCase
     {
         $this->actingAsRole(Role::Admin);
         $lavoir = AiCustomer::factory()->create(['name' => '=Lavoir']);
+        $homonym = AiCustomer::factory()->create(['name' => '=Lavoir']);
+        AiCall::factory()->forCustomer($homonym)->costing(0.5)->create(['feature' => 'translation']);
+        AiCall::factory()->forCustomer($lavoir)->pending()->costing(0.4)->create(['feature' => 'translation', 'input_tokens' => 0, 'output_tokens' => 0]);
         AiCall::factory()->forCustomer($lavoir)->costing(1.5)->create(['feature' => 'translation', 'input_tokens' => 100, 'output_tokens' => 50]);
         AiCall::factory()->forCustomer($lavoir)->costing(0.25)->create(['feature' => 'translation', 'input_tokens' => 10, 'output_tokens' => 5, 'status' => AiCallStatus::Refused]);
         AiCall::factory()->forCustomer($lavoir)->costing(7.0)->create(['feature' => 'translation', 'created_at' => '2026-11-02 10:00:00']);
@@ -122,9 +126,33 @@ class AiUsagePageTest extends TestCase
         $content = (string) ob_get_clean();
 
         $lines = explode("\n", trim(substr($content, 3)));
-        $this->assertSame('Mois;Client;Fonction;Modèle;Demandes;Réussies;Refusées;Erreurs;"Tokens en entrée";"Tokens en sortie";"Coût (€)"', $lines[0]);
-        $this->assertSame("2026-12;'=Lavoir;Traductions;claude-haiku-5-5;2;1;1;0;110;55;1,7500", $lines[1]);
-        $this->assertCount(2, $lines);
+        $this->assertSame('Mois;Client;Fonction;Modèle;Demandes;Réussies;Refusées;Erreurs;"En cours";"Tokens en entrée";"Tokens en sortie";"Coût réel (€)";"Réservé en cours (€)"', $lines[0]);
+        // Two customers with the same name stay on two lines.
+        $this->assertEqualsCanonicalizing([
+            "2026-12;'=Lavoir;Traductions;claude-haiku-5-5;3;1;1;0;1;110;55;1,7500;0,4000",
+            "2026-12;'=Lavoir;Traductions;claude-haiku-5-5;1;1;0;0;0;1200;300;0,5000;0,0000",
+        ], array_slice($lines, 1));
+    }
+
+    public function test_page_shows_the_daily_chart(): void
+    {
+        $this->actingAsRole(Role::Admin);
+
+        Livewire::test(AiUsage::class)->assertSeeLivewire(AiDailySpendingChart::class);
+    }
+
+    public function test_rights_are_checked_again_on_every_request(): void
+    {
+        $admin = $this->actingAsRole(Role::Admin);
+        $page = Livewire::test(AiUsage::class);
+        $chart = Livewire::test(AiDailySpendingChart::class, ['month' => '2026-12']);
+
+        $admin->syncRoles([Role::Editor->value]);
+        $admin->unsetRelation('roles')->unsetRelation('permissions');
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        $page->call('mountAction', 'export')->assertForbidden();
+        $chart->call('$refresh')->assertForbidden();
     }
 
     public function test_export_action_downloads_the_chosen_month(): void

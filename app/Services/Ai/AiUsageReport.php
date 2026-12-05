@@ -181,25 +181,31 @@ class AiUsageReport
 
     /**
      * Usage of the month per customer, function and model, as CSV (UTF-8 with
-     * BOM, ";" separator for Excel FR), for invoicing.
+     * BOM, ";" separator for Excel FR), for invoicing. The real cost of settled
+     * calls is apart from the maximum still reserved by calls in progress (or
+     * left pending by a dead process).
      */
     public function download(string $month): StreamedResponse
     {
+        $month = $this->validMonth($month);
         [$start, $end] = $this->bounds($month);
 
         $rows = AiCall::query()
             ->createdBetween($start, $end)
             ->join('ai_customers', 'ai_customers.id', '=', 'ai_calls.ai_customer_id')
-            ->groupBy('ai_customers.name', 'ai_calls.feature', 'ai_calls.model')
+            ->groupBy('ai_customers.id', 'ai_customers.name', 'ai_calls.feature', 'ai_calls.model')
             ->orderBy('ai_customers.name')
             ->orderBy('ai_calls.feature')
             ->selectRaw('ai_customers.name as customer, ai_calls.feature, ai_calls.model, COUNT(*) as calls,
                 SUM(CASE WHEN ai_calls.status = ? THEN 1 ELSE 0 END) as succeeded,
                 SUM(CASE WHEN ai_calls.status = ? THEN 1 ELSE 0 END) as refused,
                 SUM(CASE WHEN ai_calls.status = ? THEN 1 ELSE 0 END) as errors,
+                SUM(CASE WHEN ai_calls.status = ? THEN 1 ELSE 0 END) as pending,
+                SUM(CASE WHEN ai_calls.status = ? THEN ai_calls.cost_eur ELSE 0 END) as reserved,
                 SUM(ai_calls.input_tokens) as input_tokens, SUM(ai_calls.output_tokens) as output_tokens,
                 SUM(ai_calls.cost_eur) as spent', [
                 AiCallStatus::Succeeded->value, AiCallStatus::Refused->value, AiCallStatus::Failed->value,
+                AiCallStatus::Pending->value, AiCallStatus::Pending->value,
             ])
             ->toBase()
             ->get();
@@ -207,7 +213,7 @@ class AiUsageReport
         return response()->streamDownload(function () use ($rows, $month): void {
             $handle = fopen('php://output', 'w');
             fwrite($handle, "\xEF\xBB\xBF");
-            fputcsv($handle, ['Mois', 'Client', 'Fonction', 'Modèle', 'Demandes', 'Réussies', 'Refusées', 'Erreurs', 'Tokens en entrée', 'Tokens en sortie', 'Coût (€)'], ';', escape: '');
+            fputcsv($handle, ['Mois', 'Client', 'Fonction', 'Modèle', 'Demandes', 'Réussies', 'Refusées', 'Erreurs', 'En cours', 'Tokens en entrée', 'Tokens en sortie', 'Coût réel (€)', 'Réservé en cours (€)'], ';', escape: '');
 
             foreach ($rows as $row) {
                 fputcsv($handle, array_map(self::neutralizeFormula(...), [
@@ -219,9 +225,11 @@ class AiUsageReport
                     (int) $row->succeeded,
                     (int) $row->refused,
                     (int) $row->errors,
+                    (int) $row->pending,
                     (int) $row->input_tokens,
                     (int) $row->output_tokens,
-                    number_format((float) $row->spent, 4, ',', ''),
+                    number_format((float) $row->spent - (float) $row->reserved, 4, ',', ''),
+                    number_format((float) $row->reserved, 4, ',', ''),
                 ]), ';', escape: '');
             }
 
