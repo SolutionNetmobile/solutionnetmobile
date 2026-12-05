@@ -8,9 +8,10 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * Audit trail of connection sheet and API key changes (never the key itself).
+ * Audit trail of the Netmobile account and of the AI customers: who changed
+ * what, with the settings saved (never an API key nor a token).
  */
-#[Fillable(['user_id', 'change', 'sheet'])]
+#[Fillable(['user_id', 'ai_customer_id', 'change', 'details'])]
 class AiConnectionLog extends Model
 {
     public const null UPDATED_AT = null;
@@ -22,7 +23,7 @@ class AiConnectionLog extends Model
     {
         return [
             'change' => AiConnectionChange::class,
-            'sheet' => 'array',
+            'details' => 'array',
         ];
     }
 
@@ -32,5 +33,13 @@ class AiConnectionLog extends Model
     public function author(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id');
+    }
+
+    /**
+     * @return BelongsTo<AiCustomer, $this>
+     */
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(AiCustomer::class, 'ai_customer_id');
     }
 }

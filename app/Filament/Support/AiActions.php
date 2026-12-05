@@ -19,7 +19,8 @@ use Illuminate\Database\Eloquent\Model;
 /**
  * "Proposer avec l’IA" buttons of the edit forms. They fill the form only:
  * the person reviews the proposal and saves it herself.
- * Shown to users allowed to use the AI once the site is connected; the
+ * Shown to users allowed to use the AI once the feature is granted to the
+ * internal customer and the Netmobile key is set; the
  * assistant checks the rights again on every request.
  */
 final class AiActions
@@ -29,7 +30,7 @@ final class AiActions
      */
     public static function seo(): Action
     {
-        return self::make('aiSeo', function (Set $set, Prestation|Page $record, ?User $user): void {
+        return self::make('aiSeo', 'seo', function (Set $set, Prestation|Page $record, ?User $user): void {
             $proposal = app(AiWriter::class)->seo($user, $record);
 
             $set('meta_title', $proposal['meta_title']);
@@ -42,7 +43,7 @@ final class AiActions
      */
     public static function excerpt(): Action
     {
-        return self::make('aiExcerpt', function (Set $set, Prestation $record, ?User $user): void {
+        return self::make('aiExcerpt', 'excerpt', function (Set $set, Prestation $record, ?User $user): void {
             $set('excerpt', app(AiWriter::class)->excerpt($user, $record));
         });
     }
@@ -52,7 +53,7 @@ final class AiActions
      */
     public static function altText(string $altField): Action
     {
-        return self::make('aiAltText', function (Set $set, Prestation|Page|Client $record, ?User $user) use ($altField): void {
+        return self::make('aiAltText', 'alt_text', function (Set $set, Prestation|Page|Client $record, ?User $user) use ($altField): void {
             $set($altField, app(AiWriter::class)->altText($user, $record));
         });
     }
@@ -60,7 +61,7 @@ final class AiActions
     /**
      * @param  Closure(Set, mixed, ?User): void  $fill
      */
-    private static function make(string $name, Closure $fill): Action
+    private static function make(string $name, string $feature, Closure $fill): Action
     {
         return Action::make($name)
             ->label('Proposer avec l’IA')
@@ -68,7 +69,7 @@ final class AiActions
             // Outside the panel's transaction: the reservation must be committed
             // (and its lock released) before the call to Claude.
             ->databaseTransaction(false)
-            ->visible(fn (?Model $record): bool => $record?->exists === true && app(AiAssistant::class)->isAvailableFor(self::user()))
+            ->visible(fn (?Model $record): bool => $record?->exists === true && app(AiAssistant::class)->isAvailableFor(self::user(), $feature))
             ->action(function (Set $set, Model $record) use ($fill): void {
                 try {
                     $fill($set, $record, self::user());

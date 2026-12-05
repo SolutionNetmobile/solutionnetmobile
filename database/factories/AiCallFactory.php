@@ -4,6 +4,7 @@ namespace Database\Factories;
 
 use App\Enums\AiCallStatus;
 use App\Models\AiCall;
+use App\Models\AiCustomer;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -19,6 +20,7 @@ class AiCallFactory extends Factory
     public function definition(): array
     {
         return [
+            'ai_customer_id' => fn (): int => AiCustomer::internal()->id,
             'user_id' => null,
             'feature' => 'seo',
             'model' => 'claude-haiku-5-5',
@@ -40,6 +42,11 @@ class AiCallFactory extends Factory
             'cost_eur' => $euros,
             'cost_usd' => round($euros / 0.92, 6),
         ]);
+    }
+
+    public function forCustomer(AiCustomer $customer): static
+    {
+        return $this->state(['ai_customer_id' => $customer->id]);
     }
 
     public function pending(): static

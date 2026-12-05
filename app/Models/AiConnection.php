@@ -2,8 +2,6 @@
 
 namespace App\Models;
 
-use App\Services\Ai\ConnectionSheet;
-use App\Services\Ai\InvalidConnectionSheet;
 use Database\Factories\AiConnectionFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -11,12 +9,13 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * The site's single connection to the Claude API: agency sheet, encrypted key
- * and the editorial settings sent with every request.
+ * The Netmobile account (single row): encrypted API keys of the Netmobile
+ * organization (agency site) and of the dedicated customers organization,
+ * dollar-to-euro rate and global monthly cap over every customer.
  * Read and write through App\Services\Ai\AiSettingsService.
  */
-#[Fillable(['sheet', 'api_key', 'tone_charter', 'allowed_facts'])]
-#[Hidden(['api_key'])]
+#[Fillable(['api_key', 'clients_api_key', 'usd_to_eur', 'monthly_cap_eur', 'alert_threshold'])]
+#[Hidden(['api_key', 'clients_api_key'])]
 class AiConnection extends Model
 {
     /** @use HasFactory<AiConnectionFactory> */
@@ -28,31 +27,12 @@ class AiConnection extends Model
     protected function casts(): array
     {
         return [
-            'sheet' => 'array',
             'api_key' => 'encrypted',
+            'clients_api_key' => 'encrypted',
+            'usd_to_eur' => 'decimal:4',
+            'monthly_cap_eur' => 'decimal:2',
+            'alert_threshold' => 'decimal:2',
         ];
-    }
-
-    /**
-     * The stored sheet, re-validated against the current price grid
-     * (null when absent or no longer valid, which blocks every call).
-     */
-    public function connectionSheet(): ?ConnectionSheet
-    {
-        if (! is_array($this->sheet)) {
-            return null;
-        }
-
-        try {
-            return ConnectionSheet::fromArray(
-                $this->sheet,
-                config('ai.sheet_versions'),
-                array_keys(config('ai.prices')),
-                array_keys(config('ai.features')),
-            );
-        } catch (InvalidConnectionSheet) {
-            return null;
-        }
     }
 
     public function hasApiKey(): bool
@@ -60,8 +40,19 @@ class AiConnection extends Model
         return filled($this->api_key);
     }
 
-    public function isConnected(): bool
+    public function hasClientsApiKey(): bool
     {
-        return $this->hasApiKey() && $this->connectionSheet() !== null;
+        return filled($this->clients_api_key);
+    }
+
+    /**
+     * The key that bills this customer's calls: the Netmobile organization for
+     * the agency site, the dedicated customers organization for the others.
+     */
+    public function apiKeyFor(AiCustomer $customer): ?string
+    {
+        $key = $customer->is_internal ? $this->api_key : $this->clients_api_key;
+
+        return filled($key) ? (string) $key : null;
     }
 }

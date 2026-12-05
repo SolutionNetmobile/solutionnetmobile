@@ -11,52 +11,41 @@ use Illuminate\Database\Eloquent\Factories\Factory;
 class AiConnectionFactory extends Factory
 {
     /**
-     * A connected site: valid sheet and API key.
+     * A Netmobile account with both keys, a 0.92 rate and a 100 € global cap.
      *
      * @return array<string, mixed>
      */
     public function definition(): array
     {
         return [
-            'sheet' => self::validSheet(),
-            'api_key' => 'sk-ant-test-'.fake()->regexify('[a-z]{32}'),
-            'tone_charter' => null,
-            'allowed_facts' => null,
+            'api_key' => self::fakeKey(),
+            'clients_api_key' => self::fakeKey(),
+            'usd_to_eur' => 0.92,
+            'monthly_cap_eur' => 100,
+            'alert_threshold' => 0.8,
         ];
     }
 
     /**
-     * A sheet in the version 1 exchange format.
-     *
-     * @param  array<string, mixed>  $overrides
-     * @return array<string, mixed>
+     * A key-shaped test value, assembled at runtime (no key literal in the code).
      */
-    public static function validSheet(array $overrides = []): array
+    public static function fakeKey(): string
     {
-        return array_replace([
-            'version' => 1,
-            'client' => 'solution-netmobile',
-            'workspace_id' => 'wrkspc_01TestWorkspace',
-            'api_key_id' => 'apikey_01TestKey',
-            'monthly_cap_eur' => 2.0,
-            'usd_to_eur' => 0.92,
-            'alert_threshold' => 0.8,
-            'models' => [
-                'seo' => 'claude-haiku-5-5',
-                'excerpt' => 'claude-haiku-5-5',
-                'alt_text' => 'claude-haiku-5-5',
-            ],
-            'issued_at' => '2026-12-05T10:00:00+01:00',
-        ], $overrides);
-    }
-
-    public function withoutSheet(): static
-    {
-        return $this->state(['sheet' => null]);
+        return implode('-', ['sk', 'ant', 'test']).'-'.fake()->regexify('[a-z]{32}');
     }
 
     public function withoutApiKey(): static
     {
         return $this->state(['api_key' => null]);
+    }
+
+    public function withoutClientsApiKey(): static
+    {
+        return $this->state(['clients_api_key' => null]);
+    }
+
+    public function globalCap(float $euros): static
+    {
+        return $this->state(['monthly_cap_eur' => $euros]);
     }
 }

@@ -3,15 +3,13 @@
 namespace App\Filament\Pages;
 
 use App\Models\AiConnectionLog;
+use App\Models\AiCustomer;
 use App\Models\User;
 use App\Services\Ai\AiBudget;
 use App\Services\Ai\AiSettingsService;
-use App\Services\Ai\ConnectionSheet;
-use App\Services\Ai\InvalidConnectionSheet;
 use BackedEnum;
 use Closure;
 use Filament\Actions\Action;
-use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
@@ -26,8 +24,9 @@ use Filament\Support\Icons\Heroicon;
 use UnitEnum;
 
 /**
- * Paramètres › IA: connection sheet and API key (agency only), editorial
- * settings sent with every request, and a summary of the connection.
+ * Paramètres › IA: the Netmobile account (API keys of both organizations,
+ * dollar-to-euro rate, global monthly cap), editable by the agency only, with
+ * the Netmobile charter and the account audit trail.
  *
  * @property-read Schema $form
  */
@@ -60,12 +59,11 @@ class ManageAi extends Page
         $connection = app(AiSettingsService::class)->connection();
 
         $this->form->fill([
-            'sheet' => is_array($connection->sheet)
-                ? json_encode($connection->sheet, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)
-                : null,
             'api_key' => null,
-            'tone_charter' => $connection->tone_charter,
-            'allowed_facts' => $connection->allowed_facts,
+            'clients_api_key' => null,
+            'usd_to_eur' => (float) ($connection->usd_to_eur ?? 0.92),
+            'monthly_cap_eur' => (float) ($connection->monthly_cap_eur ?? 0),
+            'alert_threshold' => (float) ($connection->alert_threshold ?? 0.8),
         ]);
     }
 
@@ -74,48 +72,45 @@ class ManageAi extends Page
         return $schema
             ->components([
                 $this->summarySection(),
-                Section::make('Raccordement')
+                Section::make('Compte Netmobile')
                     ->description(fn (): string => $this->canManageConnection()
-                        ? 'Fiche fournie par l’agence et clé API de l’espace de travail du site.'
+                        ? 'Clés API des deux organisations Anthropic, taux de conversion et plafond global de tous les clients.'
                         : 'Réservé à l’agence (super administrateur) : consultation seulement.')
+                    ->columns(2)
                     ->columnSpanFull()
                     ->schema([
-                        Textarea::make('sheet')
-                            ->label('Fiche de raccordement')
-                            ->helperText('Collez la fiche JSON émise par l’agence. Une fiche vidée retire le raccordement.')
-                            ->rows(14)
-                            ->extraInputAttributes(['style' => 'font-family: ui-monospace, monospace; font-size: .875rem;', 'spellcheck' => 'false'])
-                            ->disabled(fn (): bool => ! $this->canManageConnection())
-                            ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
-                                if (blank($value)) {
-                                    return;
-                                }
-
-                                try {
-                                    app(AiSettingsService::class)->parseSheet((string) $value);
-                                } catch (InvalidConnectionSheet $exception) {
-                                    $fail('Fiche refusée : '.$exception->getMessage());
-                                }
-                            }),
-                        TextInput::make('api_key')
-                            ->label('Clé API')
-                            ->password()
-                            ->revealable(false)
-                            ->autocomplete('new-password')
-                            ->placeholder(fn (): string => app(AiSettingsService::class)->connection()->hasApiKey()
-                                ? 'Clé enregistrée — laisser vide pour la conserver'
-                                : 'sk-ant-…')
-                            ->helperText('La clé est chiffrée et n’est jamais réaffichée.')
-                            ->maxLength(255)
-                            ->disabled(fn (): bool => ! $this->canManageConnection())
-                            ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
-                                if (filled($value) && ! app(AiSettingsService::class)->isValidApiKey((string) $value)) {
-                                    $fail('La clé API doit commencer par « sk-ant- » (clé d’API du Console, pas une clé Admin).');
-                                }
-                            }),
+                        $this->apiKeyInput('api_key', 'Clé API — organisation Netmobile', 'Facture les fonctions IA de ce site.', fn (): bool => app(AiSettingsService::class)->connection()->hasApiKey()),
+                        $this->apiKeyInput('clients_api_key', 'Clé API — organisation Clients', 'Facture les demandes des clients de la passerelle.', fn (): bool => app(AiSettingsService::class)->connection()->hasClientsApiKey()),
+                        TextInput::make('usd_to_eur')
+                            ->label('Taux de conversion ($ → €)')
+                            ->helperText('Appliqué aux nouveaux appels.')
+                            ->numeric()
+                            ->required()
+                            ->minValue(0.1)
+                            ->maxValue(10)
+                            ->step(0.0001)
+                            ->disabled(fn (): bool => ! $this->canManageConnection()),
+                        TextInput::make('monthly_cap_eur')
+                            ->label('Plafond global mensuel')
+                            ->helperText('Dépense maximale de tous les clients réunis, ce site compris.')
+                            ->suffix('€')
+                            ->numeric()
+                            ->required()
+                            ->minValue(0)
+                            ->maxValue(100000)
+                            ->disabled(fn (): bool => ! $this->canManageConnection()),
+                        TextInput::make('alert_threshold')
+                            ->label('Seuil d’alerte du plafond global')
+                            ->helperText('Entre 0 et 1 (0,8 = alerte à 80 %).')
+                            ->numeric()
+                            ->required()
+                            ->minValue(0)
+                            ->maxValue(1)
+                            ->step(0.01)
+                            ->disabled(fn (): bool => ! $this->canManageConnection()),
                     ]),
                 Section::make('Charte Netmobile')
-                    ->description('Critères imposés par l’agence : ils priment sur le complément ci-dessous.')
+                    ->description('Critères imposés par l’agence à toutes les demandes : ils priment sur le complément de chaque client.')
                     ->columnSpanFull()
                     ->schema([
                         TextEntry::make('agency_charter')
@@ -124,28 +119,13 @@ class ManageAi extends Page
                             ->bulleted()
                             ->listWithLineBreaks(),
                     ]),
-                Section::make('Réglages éditoriaux du site')
-                    ->description('Envoyés avec chaque demande, dans le respect de la charte Netmobile.')
-                    ->columnSpanFull()
-                    ->schema([
-                        Textarea::make('tone_charter')
-                            ->label('Complément de la charte de ton')
-                            ->helperText('Ton, vocabulaire, tournures à privilégier ou à éviter.')
-                            ->rows(5)
-                            ->maxLength(4000),
-                        Textarea::make('allowed_facts')
-                            ->label('Faits autorisés')
-                            ->helperText('Un fait par ligne. Claude n’en invente aucun autre.')
-                            ->rows(6)
-                            ->maxLength(4000),
-                    ]),
-                Section::make('Journal du raccordement')
+                Section::make('Journal du compte')
                     ->columnSpanFull()
                     ->collapsible()
                     ->schema([
                         View::make('filament.ai-connection-log')
                             ->viewData(fn (): array => [
-                                'logs' => AiConnectionLog::query()->with('author')->latest('id')->limit(20)->get(),
+                                'logs' => AiConnectionLog::query()->whereNull('ai_customer_id')->with('author')->latest('id')->limit(20)->get(),
                             ]),
                     ]),
             ])
@@ -163,7 +143,8 @@ class ManageAi extends Page
                         Action::make('save')
                             ->label('Enregistrer')
                             ->submit('save')
-                            ->keyBindings(['mod+s']),
+                            ->keyBindings(['mod+s'])
+                            ->visible(fn (): bool => $this->canManageConnection()),
                     ])->sticky(),
                 ]),
         ]);
@@ -171,21 +152,22 @@ class ManageAi extends Page
 
     public function save(): void
     {
-        abort_unless(static::canAccess(), 403);
-
         $settings = app(AiSettingsService::class);
-        $state = $this->form->getState();
         $user = $this->currentUser();
 
-        $settings->updateEditorialSettings($state['tone_charter'] ?? null, $state['allowed_facts'] ?? null);
+        // Every value of this page is an agency matter, whatever the request contains.
+        abort_unless(static::canAccess() && $settings->canManageConnection($user), 403);
 
-        // The sheet and the key are only read for the agency, whatever the request contains.
-        if ($settings->canManageConnection($user)) {
-            $settings->updateSheet($user, $state['sheet'] ?? null);
+        $state = $this->form->getState();
 
-            if (filled($state['api_key'] ?? null)) {
-                $settings->replaceApiKey($user, $state['api_key']);
-            }
+        $settings->updateAccount($user, (float) $state['usd_to_eur'], (float) $state['monthly_cap_eur'], (float) $state['alert_threshold']);
+
+        if (filled($state['api_key'] ?? null)) {
+            $settings->replaceApiKey($user, $state['api_key']);
+        }
+
+        if (filled($state['clients_api_key'] ?? null)) {
+            $settings->replaceClientsApiKey($user, $state['clients_api_key']);
         }
 
         $this->mount();
@@ -196,35 +178,43 @@ class ManageAi extends Page
             ->send();
     }
 
+    /**
+     * @param  Closure(): bool  $isStored
+     */
+    private function apiKeyInput(string $name, string $label, string $help, Closure $isStored): TextInput
+    {
+        return TextInput::make($name)
+            ->label($label)
+            ->password()
+            ->revealable(false)
+            ->autocomplete('new-password')
+            ->placeholder(fn (): string => $isStored() ? 'Clé enregistrée — laisser vide pour la conserver' : 'sk-ant-…')
+            ->helperText($help.' Chiffrée, jamais réaffichée.')
+            ->maxLength(255)
+            ->disabled(fn (): bool => ! $this->canManageConnection())
+            ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                if (filled($value) && ! app(AiSettingsService::class)->isValidApiKey((string) $value)) {
+                    $fail('La clé API doit commencer par « sk-ant- » (clé d’API du Console, pas une clé Admin).');
+                }
+            });
+    }
+
     private function summarySection(): Section
     {
-        $sheet = fn (): ?ConnectionSheet => app(AiSettingsService::class)->connection()->connectionSheet();
-
         return Section::make('Résumé')
             ->columns(3)
             ->columnSpanFull()
             ->schema([
-                TextEntry::make('summary_status')
-                    ->label('État')
-                    ->badge()
-                    ->state(fn (): string => app(AiSettingsService::class)->connection()->isConnected() ? 'Raccordé' : 'Non raccordé')
-                    ->color(fn (string $state): string => $state === 'Raccordé' ? 'success' : 'gray'),
                 TextEntry::make('summary_spent')
-                    ->label('Dépensé ce mois / plafond')
-                    ->state(fn (): string => $sheet() === null
-                        ? '0 € (aucune fiche)'
-                        : self::euros(app(AiBudget::class)->spentThisMonthEur()).' / '.self::euros($sheet()->monthlyCapEur)),
-                TextEntry::make('summary_issued_at')
-                    ->label('Fiche émise le')
-                    ->state(fn (): string => $sheet()?->issuedAt->format('d/m/Y à H:i') ?? '—'),
-                TextEntry::make('summary_models')
-                    ->label('Modèles retenus')
-                    ->columnSpanFull()
-                    ->listWithLineBreaks()
-                    ->state(fn (): array => $sheet() === null ? ['—'] : collect($sheet()->models)
-                        ->map(fn (string $model, string $feature): string => config("ai.features.{$feature}.label", $feature).' : '.$model)
-                        ->values()
-                        ->all()),
+                    ->label('Dépensé ce mois / plafond global')
+                    ->state(fn (): string => self::euros(app(AiBudget::class)->spentThisMonthEur()).' / '
+                        .self::euros((float) (app(AiSettingsService::class)->connection()->monthly_cap_eur ?? 0))),
+                TextEntry::make('summary_customers')
+                    ->label('Clients de la passerelle actifs')
+                    ->state(fn (): int => AiCustomer::query()->external()->where('is_active', true)->count()),
+                TextEntry::make('summary_prices')
+                    ->label('Grille de prix relevée le')
+                    ->state(fn (): string => date('d/m/Y', (int) strtotime((string) config('ai.prices_checked_at')))),
             ]);
     }
 

@@ -15,7 +15,7 @@ use App\Services\Ai\ClaudeGateway;
 use App\Services\Ai\ClaudeRequest;
 use App\Services\Ai\ClaudeResponse;
 use App\Services\Ai\TokenUsage;
-use Database\Factories\AiConnectionFactory;
+use Database\Factories\AiCustomerFactory;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\Log;
@@ -196,6 +196,7 @@ class AiCallPointTest extends TestCase
     public function test_site_without_connection_cannot_call(): void
     {
         AiConnection::factory()->withoutApiKey()->create();
+        AiCustomerFactory::readyInternal();
         $this->mock(ClaudeGateway::class)->shouldNotReceive('send');
 
         $this->expectExceptionMessage('L’IA n’est pas raccordée');
@@ -219,11 +220,10 @@ class AiCallPointTest extends TestCase
 
     private function connect(float $capEur = 2.0, ?string $toneCharter = null, ?string $allowedFacts = null): void
     {
-        AiConnection::factory()->create([
-            'sheet' => AiConnectionFactory::validSheet([
-                'monthly_cap_eur' => $capEur,
-                'models' => ['seo' => 'claude-opus-5-5', 'excerpt' => 'claude-haiku-5-5', 'alt_text' => 'claude-haiku-5-5'],
-            ]),
+        AiConnection::factory()->create();
+        AiCustomerFactory::readyInternal([
+            'monthly_cap_eur' => $capEur,
+            'features' => ['seo' => 'claude-opus-5-5', 'excerpt' => 'claude-haiku-5-5', 'alt_text' => 'claude-haiku-5-5'],
             'tone_charter' => $toneCharter,
             'allowed_facts' => $allowedFacts,
         ]);

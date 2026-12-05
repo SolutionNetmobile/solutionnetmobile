@@ -11,33 +11,21 @@ use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 /**
- * Reads and updates the site's connection to the Claude API.
- * Only the super administrator (the agency) may change the sheet or the key;
- * every such change is logged with its author, never with the key.
+ * Reads and updates the Netmobile account: the two API keys, the
+ * dollar-to-euro rate and the global monthly cap. Only the super
+ * administrator (the agency) may change them; every change is logged with
+ * its author, never with a key.
  */
 class AiSettingsService
 {
     /**
      * Claude API keys start with "sk-ant-"; Admin API keys ("sk-ant-admin…") are refused.
      */
-    public const string API_KEY_PATTERN = '/^sk-ant-(?!admin)[A-Za-z0-9_-]{20,}$/';
+    public const string API_KEY_PATTERN = '/^sk-ant-(?!admin)[A-Za-z0-9_-]{20,}$/D';
 
     public function connection(): AiConnection
     {
         return AiConnection::query()->oldest('id')->first() ?? new AiConnection;
-    }
-
-    /**
-     * @throws InvalidConnectionSheet
-     */
-    public function parseSheet(string $json): ConnectionSheet
-    {
-        return ConnectionSheet::fromJson(
-            $json,
-            config('ai.sheet_versions'),
-            array_keys(config('ai.prices')),
-            array_keys(config('ai.features')),
-        );
     }
 
     public function isValidApiKey(string $apiKey): bool
@@ -46,68 +34,64 @@ class AiSettingsService
     }
 
     /**
-     * Store a new sheet (or remove it when blank). Returns whether anything changed.
+     * Replace the key of the Netmobile organization (agency site).
      *
-     * @throws AuthorizationException
-     * @throws InvalidConnectionSheet
-     */
-    public function updateSheet(User $author, ?string $json): bool
-    {
-        $this->ensureAgency($author);
-
-        $sheet = blank($json) ? null : $this->parseSheet($json)->toArray();
-        $connection = $this->connection();
-
-        // JSON comparison: a stored 2.0 comes back from the database as 2.
-        if (json_encode($sheet) === json_encode($connection->sheet)) {
-            return false;
-        }
-
-        DB::transaction(function () use ($author, $connection, $sheet): void {
-            $connection->sheet = $sheet;
-            $connection->save();
-
-            AiConnectionLog::query()->create([
-                'user_id' => $author->id,
-                'change' => $sheet === null ? AiConnectionChange::SheetRemoved : AiConnectionChange::SheetUpdated,
-                'sheet' => $sheet,
-            ]);
-        });
-
-        return true;
-    }
-
-    /**
      * @throws AuthorizationException
      */
     public function replaceApiKey(User $author, string $apiKey): void
     {
+        $this->storeKey($author, 'api_key', $apiKey, AiConnectionChange::ApiKeyReplaced);
+    }
+
+    /**
+     * Replace the key of the dedicated customers organization (gateway).
+     *
+     * @throws AuthorizationException
+     */
+    public function replaceClientsApiKey(User $author, string $apiKey): void
+    {
+        $this->storeKey($author, 'clients_api_key', $apiKey, AiConnectionChange::ClientsApiKeyReplaced);
+    }
+
+    /**
+     * Update the rate and the global cap. Returns whether anything changed.
+     *
+     * @throws AuthorizationException
+     */
+    public function updateAccount(User $author, float $usdToEur, float $monthlyCapEur, float $alertThreshold): bool
+    {
         $this->ensureAgency($author);
 
-        if (! $this->isValidApiKey($apiKey)) {
-            throw new InvalidArgumentException('Clé API invalide.');
+        if ($usdToEur < 0.1 || $usdToEur > 10 || $monthlyCapEur < 0 || $alertThreshold < 0 || $alertThreshold > 1) {
+            throw new InvalidArgumentException('Réglages du compte IA hors limites.');
         }
 
-        DB::transaction(function () use ($author, $apiKey): void {
+        return DB::transaction(function () use ($author, $usdToEur, $monthlyCapEur, $alertThreshold): bool {
             $connection = $this->connection();
-            $connection->api_key = $apiKey;
+            $connection->fill([
+                'usd_to_eur' => $usdToEur,
+                'monthly_cap_eur' => $monthlyCapEur,
+                'alert_threshold' => $alertThreshold,
+            ]);
+
+            if ($connection->exists && ! $connection->isDirty()) {
+                return false;
+            }
+
             $connection->save();
 
             AiConnectionLog::query()->create([
                 'user_id' => $author->id,
-                'change' => AiConnectionChange::ApiKeyReplaced,
+                'change' => AiConnectionChange::AccountUpdated,
+                'details' => [
+                    'usd_to_eur' => $usdToEur,
+                    'monthly_cap_eur' => $monthlyCapEur,
+                    'alert_threshold' => $alertThreshold,
+                ],
             ]);
-        });
-    }
 
-    public function updateEditorialSettings(?string $toneCharter, ?string $allowedFacts): void
-    {
-        $connection = $this->connection();
-        $connection->fill([
-            'tone_charter' => filled($toneCharter) ? trim($toneCharter) : null,
-            'allowed_facts' => filled($allowedFacts) ? trim($allowedFacts) : null,
-        ]);
-        $connection->save();
+            return true;
+        });
     }
 
     public function canManageConnection(?User $user): bool
@@ -118,10 +102,33 @@ class AiSettingsService
     /**
      * @throws AuthorizationException
      */
-    private function ensureAgency(User $author): void
+    public function ensureAgency(?User $author): void
     {
         if (! $this->canManageConnection($author)) {
-            throw new AuthorizationException('Seule l’agence peut modifier la fiche de raccordement et la clé API.');
+            throw new AuthorizationException('Seule l’agence (super administrateur) peut modifier ce réglage IA.');
         }
+    }
+
+    /**
+     * @throws AuthorizationException
+     */
+    private function storeKey(User $author, string $column, string $apiKey, AiConnectionChange $change): void
+    {
+        $this->ensureAgency($author);
+
+        if (! $this->isValidApiKey($apiKey)) {
+            throw new InvalidArgumentException('Clé API invalide.');
+        }
+
+        DB::transaction(function () use ($author, $column, $apiKey, $change): void {
+            $connection = $this->connection();
+            $connection->{$column} = $apiKey;
+            $connection->save();
+
+            AiConnectionLog::query()->create([
+                'user_id' => $author->id,
+                'change' => $change,
+            ]);
+        });
     }
 }

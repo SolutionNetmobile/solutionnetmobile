@@ -6,8 +6,9 @@ use App\Services\Ai\AiBudget;
 use Filament\Widgets\Widget;
 
 /**
- * "IA : X € sur Y € ce mois" with a progress bar, an alert at the sheet's
- * threshold and a message once the budget is used up.
+ * "IA : X € sur Y € ce mois": spending of every customer against the global
+ * cap, with a progress bar, an alert at the account's threshold and a message
+ * once the budget is used up.
  */
 class AiBudgetOverview extends Widget
 {

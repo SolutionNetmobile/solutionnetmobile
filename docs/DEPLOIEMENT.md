@@ -130,13 +130,22 @@ sudo -u netmobile-prod php8.5 /var/www/netmobile/prod/current/artisan cache:clea
 
 Le cache vidé est celui de l'environnement seul (il est rangé dans sa propre base).
 
-Puis, dans chaque environnement, connecté en super administrateur, ouvrir **Paramètres › IA** : coller la fiche
-de raccordement et la clé API, puis enregistrer. Tant que ce n'est pas fait, les boutons IA et l'indicateur du
-tableau de bord restent masqués. Faire une première demande réelle en recette avant la production.
+Puis, dans chaque environnement, connecté en super administrateur :
 
-**Budget** : chaque environnement compte ses dépenses dans sa propre base, avec le plafond de sa propre fiche.
-Utiliser un espace de travail et une clé API distincts pour la recette et pour la production (deux fiches) ;
-avec une même clé, la dépense réelle pourrait atteindre la somme des deux plafonds.
+1. **Paramètres › IA** : saisir la clé API de l'organisation Netmobile (site de l'agence) et celle de
+   l'organisation dédiée aux clients, le taux $ → € et le plafond global mensuel ;
+2. **Paramètres › Clients IA** : régler le client interne « Netmobile » (plafond, fonctions et modèles), puis créer
+   les clients de la passerelle et leur émettre un jeton d'API (affiché une seule fois).
+
+Tant qu'une fonction n'est pas accordée au client interne et que la clé Netmobile manque, son bouton IA reste
+masqué. Faire une première demande réelle en recette avant la production.
+
+**Reprise** : la migration transforme l'ancienne fiche en client interne (plafond, modèles, réglages éditoriaux)
+et reporte son plafond comme plafond global : le relever avant d'ouvrir la passerelle aux clients.
+
+**Budget** : chaque environnement compte ses dépenses dans sa propre base. Utiliser des clés API distinctes pour
+la recette et pour la production ; avec les mêmes clés, la dépense réelle pourrait atteindre la somme des
+plafonds globaux des deux environnements.
 
 ---
 

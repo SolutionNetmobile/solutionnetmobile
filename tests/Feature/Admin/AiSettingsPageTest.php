@@ -5,9 +5,10 @@ namespace Tests\Feature\Admin;
 use App\Enums\AiConnectionChange;
 use App\Enums\Role;
 use App\Filament\Pages\ManageAi;
+use App\Models\AiCall;
 use App\Models\AiConnection;
 use App\Models\AiConnectionLog;
-use Database\Factories\AiConnectionFactory;
+use App\Models\AiCustomer;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -15,91 +16,71 @@ use Livewire\Livewire;
 use Tests\TestCase;
 
 /**
- * Paramètres › IA (App\Filament\Pages\ManageAi).
+ * Paramètres › IA (App\Filament\Pages\ManageAi): the Netmobile account.
  */
 class AiSettingsPageTest extends TestCase
 {
     use LazilyRefreshDatabase;
 
-    public function test_agency_connects_the_site_with_a_sheet_and_an_encrypted_key(): void
+    public function test_agency_sets_both_encrypted_keys_the_rate_and_the_global_cap(): void
     {
         $agency = $this->actingAsRole(Role::SuperAdmin);
 
         Livewire::test(ManageAi::class)
             ->fillForm([
-                'sheet' => json_encode(AiConnectionFactory::validSheet()),
                 'api_key' => self::fakeKey('a'),
+                'clients_api_key' => self::fakeKey('c'),
+                'usd_to_eur' => 0.9,
+                'monthly_cap_eur' => 150,
+                'alert_threshold' => 0.75,
             ])
             ->call('save')
             ->assertHasNoFormErrors();
 
-        $connection = AiConnection::query()->sole();
-        $this->assertTrue($connection->isConnected());
-        $this->assertSame(2.0, $connection->connectionSheet()->monthlyCapEur);
+        $account = AiConnection::query()->sole();
+        $this->assertSame(['0.9000', '150.00', '0.75'], [$account->usd_to_eur, $account->monthly_cap_eur, $account->alert_threshold]);
 
-        $storedKey = DB::table('ai_connections')->value('api_key');
-        $this->assertNotSame(self::fakeKey('a'), $storedKey);
-        $this->assertSame(self::fakeKey('a'), Crypt::decryptString($storedKey));
+        foreach (['api_key' => 'a', 'clients_api_key' => 'c'] as $column => $filler) {
+            $stored = DB::table('ai_connections')->value($column);
+            $this->assertNotSame(self::fakeKey($filler), $stored);
+            $this->assertSame(self::fakeKey($filler), Crypt::decryptString($stored));
+        }
 
         $this->assertSame(
-            [AiConnectionChange::SheetUpdated, AiConnectionChange::ApiKeyReplaced],
+            [AiConnectionChange::AccountUpdated, AiConnectionChange::ApiKeyReplaced, AiConnectionChange::ClientsApiKeyReplaced],
             AiConnectionLog::query()->orderBy('id')->get()->pluck('change')->all(),
         );
-        $this->assertSame(2, AiConnectionLog::query()->where('user_id', $agency->id)->count());
-        $this->assertStringNotContainsString(self::fakeKey('a'), AiConnectionLog::query()->get()->toJson());
+        $this->assertSame(3, AiConnectionLog::query()->where('user_id', $agency->id)->count());
+        $logs = AiConnectionLog::query()->get()->toJson();
+        $this->assertStringNotContainsString(self::fakeKey('a'), $logs);
+        $this->assertStringNotContainsString(self::fakeKey('c'), $logs);
     }
 
-    public function test_api_key_is_never_shown_again(): void
+    public function test_api_keys_are_never_shown_again(): void
     {
-        AiConnection::factory()->create(['api_key' => self::fakeKey('a')]);
+        AiConnection::factory()->create(['api_key' => self::fakeKey('a'), 'clients_api_key' => self::fakeKey('c')]);
         $this->actingAsRole(Role::SuperAdmin);
 
         $this->get(ManageAi::getUrl())
             ->assertOk()
             ->assertSee('Clé enregistrée — laisser vide pour la conserver')
-            ->assertDontSee(self::fakeKey('a'));
+            ->assertDontSee(self::fakeKey('a'))
+            ->assertDontSee(self::fakeKey('c'));
 
-        Livewire::test(ManageAi::class)->assertSchemaStateSet(['api_key' => null]);
+        Livewire::test(ManageAi::class)->assertSchemaStateSet(['api_key' => null, 'clients_api_key' => null]);
     }
 
-    public function test_empty_key_field_keeps_the_current_key(): void
+    public function test_empty_key_fields_and_unchanged_values_change_nothing(): void
     {
-        AiConnection::factory()->create(['api_key' => self::fakeKey('a')]);
+        AiConnection::factory()->create(['api_key' => self::fakeKey('a'), 'clients_api_key' => self::fakeKey('c')]);
         $this->actingAsRole(Role::SuperAdmin);
 
         Livewire::test(ManageAi::class)
-            ->fillForm(['api_key' => null, 'tone_charter' => 'Ton chaleureux.'])
             ->call('save')
             ->assertHasNoFormErrors();
 
-        $this->assertSame(self::fakeKey('a'), AiConnection::query()->sole()->api_key);
-        $this->assertSame(0, AiConnectionLog::query()->count());
-    }
-
-    public function test_unchanged_sheet_is_not_logged_again(): void
-    {
-        AiConnection::factory()->create();
-        $this->actingAsRole(Role::SuperAdmin);
-
-        Livewire::test(ManageAi::class)->call('save')->assertHasNoFormErrors();
-
-        $this->assertSame(0, AiConnectionLog::query()->count());
-    }
-
-    public function test_invalid_sheet_is_refused_as_a_whole_with_a_french_message(): void
-    {
-        $this->actingAsRole(Role::SuperAdmin);
-
-        Livewire::test(ManageAi::class)
-            ->fillForm([
-                'sheet' => json_encode(AiConnectionFactory::validSheet(['workspace_id' => 'ws_123'])),
-                'api_key' => self::fakeKey('a'),
-            ])
-            ->call('save')
-            ->assertHasFormErrors(['sheet'])
-            ->assertSee('Fiche refusée : Le champ « workspace_id » doit commencer par « wrkspc_ ».');
-
-        $this->assertSame(0, AiConnection::query()->count());
+        $account = AiConnection::query()->sole();
+        $this->assertSame([self::fakeKey('a'), self::fakeKey('c')], [$account->api_key, $account->clients_api_key]);
         $this->assertSame(0, AiConnectionLog::query()->count());
     }
 
@@ -108,61 +89,46 @@ class AiSettingsPageTest extends TestCase
         $this->actingAsRole(Role::SuperAdmin);
 
         Livewire::test(ManageAi::class)
-            ->fillForm(['api_key' => implode('-', ['sk', 'ant', 'admin']).'-'.str_repeat('b', 30)])
+            ->fillForm([
+                'api_key' => implode('-', ['sk', 'ant', 'admin']).'-'.str_repeat('b', 30),
+                'clients_api_key' => 'cle-inconnue',
+            ])
             ->call('save')
-            ->assertHasFormErrors(['api_key']);
+            ->assertHasFormErrors(['api_key', 'clients_api_key']);
 
         $this->assertSame(0, AiConnectionLog::query()->count());
     }
 
-    public function test_cleared_sheet_disconnects_the_site(): void
+    public function test_out_of_range_rate_is_refused(): void
     {
-        AiConnection::factory()->create();
         $this->actingAsRole(Role::SuperAdmin);
 
         Livewire::test(ManageAi::class)
-            ->fillForm(['sheet' => null])
+            ->fillForm(['usd_to_eur' => 25, 'alert_threshold' => 1.5])
             ->call('save')
-            ->assertHasNoFormErrors();
+            ->assertHasFormErrors(['usd_to_eur', 'alert_threshold']);
 
-        $this->assertFalse(AiConnection::query()->sole()->isConnected());
-        $this->assertSame(AiConnectionChange::SheetRemoved, AiConnectionLog::query()->sole()->change);
+        $this->assertSame(0, AiConnection::query()->count());
     }
 
-    public function test_admin_sees_the_connection_read_only_and_cannot_change_it(): void
+    public function test_admin_sees_the_account_read_only_and_cannot_change_it(): void
     {
         AiConnection::factory()->create(['api_key' => self::fakeKey('a')]);
         $this->actingAsRole(Role::Admin);
 
         Livewire::test(ManageAi::class)
-            ->assertFormFieldDisabled('sheet')
             ->assertFormFieldDisabled('api_key')
-            ->set('data.sheet', json_encode(AiConnectionFactory::validSheet(['monthly_cap_eur' => 900])))
+            ->assertFormFieldDisabled('clients_api_key')
+            ->assertFormFieldDisabled('monthly_cap_eur')
             ->set('data.api_key', self::fakeKey('z'))
-            ->call('save');
-
-        $connection = AiConnection::query()->sole();
-        $this->assertSame(2.0, $connection->connectionSheet()->monthlyCapEur);
-        $this->assertSame(self::fakeKey('a'), $connection->api_key);
-        $this->assertSame(0, AiConnectionLog::query()->count());
-    }
-
-    public function test_admin_completes_the_editorial_settings(): void
-    {
-        AiConnection::factory()->create();
-        $this->actingAsRole(Role::Admin);
-
-        Livewire::test(ManageAi::class)
-            ->fillForm([
-                'tone_charter' => 'Phrases courtes.',
-                'allowed_facts' => "Agence fondée en 2015\nBasée à Lyon",
-            ])
+            ->set('data.monthly_cap_eur', 9000)
             ->call('save')
-            ->assertHasNoFormErrors();
+            ->assertForbidden();
 
-        $connection = AiConnection::query()->sole();
-        $this->assertSame('Phrases courtes.', $connection->tone_charter);
-        $this->assertSame("Agence fondée en 2015\nBasée à Lyon", $connection->allowed_facts);
+        $account = AiConnection::query()->sole();
+        $this->assertSame(self::fakeKey('a'), $account->api_key);
+        $this->assertSame('100.00', $account->monthly_cap_eur);
+        $this->assertSame(0, AiConnectionLog::query()->count());
     }
 
     public function test_editor_cannot_open_the_ai_settings(): void
@@ -172,22 +138,23 @@ class AiSettingsPageTest extends TestCase
         $this->get(ManageAi::getUrl())->assertForbidden();
     }
 
-    public function test_summary_shows_cap_models_and_issue_date(): void
+    public function test_summary_shows_spending_against_the_global_cap(): void
     {
         AiConnection::factory()->create();
+        AiCustomer::factory()->count(2)->create();
+        AiCustomer::factory()->suspended()->create();
+        AiCall::factory()->costing(1.25)->create();
         $this->actingAsRole(Role::Admin);
 
         $this->get(ManageAi::getUrl())
             ->assertOk()
-            ->assertSee('Raccordé')
-            ->assertSee('2,00')
-            ->assertSee('Référencement (balise title et meta description) : claude-haiku-5-5')
-            ->assertSee('05/12/2026 à 10:00');
+            ->assertSee('1,25 € / 100,00 €', false)
+            ->assertSee('Clients de la passerelle actifs')
+            ->assertSee('05/12/2026');
     }
 
     /**
-     * Fake key built at runtime: a literal key-shaped string in a file can be
-     * quarantined by the antivirus.
+     * Fake key built at runtime: no key-shaped literal in the code.
      */
     private static function fakeKey(string $filler): string
     {

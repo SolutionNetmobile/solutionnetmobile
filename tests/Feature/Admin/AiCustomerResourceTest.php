@@ -1,0 +1,248 @@
+<?php
+
+namespace Tests\Feature\Admin;
+
+use App\Enums\AiConnectionChange;
+use App\Enums\Role;
+use App\Filament\Resources\AiCustomers\AiCustomerResource;
+use App\Filament\Resources\AiCustomers\Pages\CreateAiCustomer;
+use App\Filament\Resources\AiCustomers\Pages\EditAiCustomer;
+use App\Filament\Resources\AiCustomers\Pages\ListAiCustomers;
+use App\Models\AiCall;
+use App\Models\AiConnectionLog;
+use App\Models\AiCustomer;
+use App\Services\Ai\AiCustomerService;
+use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
+use Livewire\Livewire;
+use LogicException;
+use Tests\TestCase;
+
+/**
+ * Paramètres › Clients IA (App\Filament\Resources\AiCustomers).
+ */
+class AiCustomerResourceTest extends TestCase
+{
+    use LazilyRefreshDatabase;
+
+    public function test_agency_creates_a_customer_with_its_cap_and_features(): void
+    {
+        $agency = $this->actingAsRole(Role::SuperAdmin);
+
+        Livewire::test(CreateAiCustomer::class)
+            ->fillForm([
+                'name' => 'Restaurant Le Lavoir',
+                'monthly_cap_eur' => 15,
+                'alert_threshold' => 0.9,
+                'features' => ['review_reply' => 'claude-haiku-5-5', 'translation' => 'claude-sonnet-5-5'],
+                'tone_charter' => 'Ton convivial.',
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $customer = AiCustomer::query()->external()->sole();
+        $this->assertSame('Restaurant Le Lavoir', $customer->name);
+        $this->assertTrue($customer->is_active);
+        $this->assertSame(['15.00', '0.90'], [$customer->monthly_cap_eur, $customer->alert_threshold]);
+        $this->assertSame(['review_reply' => 'claude-haiku-5-5', 'translation' => 'claude-sonnet-5-5'], $customer->features);
+        $this->assertSame('Ton convivial.', $customer->tone_charter);
+        $this->assertFalse($customer->hasApiToken());
+
+        $log = AiConnectionLog::query()->sole();
+        $this->assertSame(AiConnectionChange::CustomerCreated, $log->change);
+        $this->assertTrue($log->author->is($agency));
+        $this->assertTrue($log->customer->is($customer));
+    }
+
+    public function test_gateway_customers_are_offered_gateway_features_only(): void
+    {
+        $this->actingAsRole(Role::SuperAdmin);
+
+        Livewire::test(CreateAiCustomer::class)
+            ->assertFormFieldExists('features.review_reply')
+            ->assertFormFieldExists('features.seo_geo_analysis')
+            ->assertFormFieldDoesNotExist('features.seo');
+
+        Livewire::test(EditAiCustomer::class, ['record' => AiCustomer::internal()->getRouteKey()])
+            ->assertFormFieldExists('features.seo')
+            ->assertFormFieldDoesNotExist('features.review_reply');
+    }
+
+    public function test_service_refuses_a_foreign_feature_or_an_unpriced_model(): void
+    {
+        $agency = $this->actingAsRole(Role::SuperAdmin);
+        $service = app(AiCustomerService::class);
+
+        foreach ([['seo' => 'claude-haiku-5-5'], ['site_text' => 'gpt-imaginaire']] as $features) {
+            try {
+                $service->create($agency, ['name' => 'Client', 'monthly_cap_eur' => 5, 'alert_threshold' => 0.8, 'features' => $features]);
+                $this->fail('These features should have been refused.');
+            } catch (InvalidArgumentException) {
+                $this->assertSame(0, AiCustomer::query()->external()->count());
+            }
+        }
+    }
+
+    public function test_token_is_shown_once_stored_hashed_and_replaced_on_renewal(): void
+    {
+        $this->actingAsRole(Role::SuperAdmin);
+        $customer = AiCustomer::factory()->create();
+
+        $page = Livewire::test(EditAiCustomer::class, ['record' => $customer->getRouteKey()])
+            ->callAction('issueToken');
+        $firstToken = $page->get('issuedToken');
+        $page->assertSee($firstToken);
+
+        $this->assertStringStartsWith('nmia_', $firstToken);
+        $this->assertSame(53, strlen($firstToken));
+        $stored = DB::table('ai_customers')->where('id', $customer->id)->value('api_token_hash');
+        $this->assertSame(hash('sha256', $firstToken), $stored);
+        $this->assertTrue(app(AiCustomerService::class)->findByToken($firstToken)->is($customer));
+
+        Livewire::test(EditAiCustomer::class, ['record' => $customer->getRouteKey()])
+            ->assertDontSee($firstToken)
+            ->assertSee(substr($firstToken, 0, 9).'…');
+
+        $secondToken = Livewire::test(EditAiCustomer::class, ['record' => $customer->getRouteKey()])
+            ->callAction('issueToken')
+            ->get('issuedToken');
+
+        $this->assertNotSame($firstToken, $secondToken);
+        $this->assertNull(app(AiCustomerService::class)->findByToken($firstToken));
+        $this->assertTrue(app(AiCustomerService::class)->findByToken($secondToken)->is($customer));
+        $this->assertStringNotContainsString($secondToken, AiConnectionLog::query()->get()->toJson());
+    }
+
+    public function test_revoked_token_no_longer_works(): void
+    {
+        $agency = $this->actingAsRole(Role::SuperAdmin);
+        $customer = AiCustomer::factory()->create();
+        $token = app(AiCustomerService::class)->issueToken($agency, $customer);
+
+        Livewire::test(EditAiCustomer::class, ['record' => $customer->getRouteKey()])
+            ->callAction('revokeToken');
+
+        $this->assertNull(app(AiCustomerService::class)->findByToken($token));
+        $this->assertFalse($customer->fresh()->hasApiToken());
+        $this->assertSame(AiConnectionChange::TokenRevoked, AiConnectionLog::query()->latest('id')->first()->change);
+    }
+
+    public function test_internal_customer_gets_no_token(): void
+    {
+        $this->actingAsRole(Role::SuperAdmin);
+
+        Livewire::test(EditAiCustomer::class, ['record' => AiCustomer::internal()->getRouteKey()])
+            ->assertActionHidden('issueToken');
+
+        $this->expectException(InvalidArgumentException::class);
+        app(AiCustomerService::class)->issueToken(auth()->user(), AiCustomer::internal());
+    }
+
+    public function test_agency_suspends_and_reactivates_a_customer(): void
+    {
+        $this->actingAsRole(Role::SuperAdmin);
+        $customer = AiCustomer::factory()->create();
+
+        Livewire::test(EditAiCustomer::class, ['record' => $customer->getRouteKey()])
+            ->callAction('suspend');
+        $this->assertFalse($customer->fresh()->is_active);
+
+        Livewire::test(EditAiCustomer::class, ['record' => $customer->getRouteKey()])
+            ->callAction('reactivate');
+        $this->assertTrue($customer->fresh()->is_active);
+
+        $this->assertSame(
+            [AiConnectionChange::CustomerSuspended, AiConnectionChange::CustomerReactivated],
+            AiConnectionLog::query()->orderBy('id')->pluck('change')->all(),
+        );
+    }
+
+    public function test_update_logs_only_the_changed_settings(): void
+    {
+        $this->actingAsRole(Role::SuperAdmin);
+        $customer = AiCustomer::factory()->create(['monthly_cap_eur' => 5]);
+
+        Livewire::test(EditAiCustomer::class, ['record' => $customer->getRouteKey()])
+            ->fillForm(['monthly_cap_eur' => 8])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $log = AiConnectionLog::query()->sole();
+        $this->assertSame(AiConnectionChange::CustomerUpdated, $log->change);
+        $this->assertEquals(['monthly_cap_eur' => 8], $log->details);
+
+        Livewire::test(EditAiCustomer::class, ['record' => $customer->getRouteKey()])
+            ->call('save');
+        $this->assertSame(1, AiConnectionLog::query()->count());
+    }
+
+    public function test_admin_edits_the_editorial_settings_but_not_money_nor_access(): void
+    {
+        $this->actingAsRole(Role::Admin);
+        $customer = AiCustomer::factory()->create(['monthly_cap_eur' => 5, 'features' => ['site_text' => 'claude-haiku-5-5']]);
+
+        Livewire::test(EditAiCustomer::class, ['record' => $customer->getRouteKey()])
+            ->assertFormFieldDisabled('monthly_cap_eur')
+            ->assertFormFieldDisabled('features.site_text')
+            ->assertActionHidden('issueToken')
+            ->assertActionHidden('suspend')
+            ->fillForm(['allowed_facts' => 'Ouvert depuis 1998'])
+            ->set('data.monthly_cap_eur', 900)
+            ->set('data.features', ['site_text' => 'claude-opus-5-5', 'translation' => 'claude-opus-5-5'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $customer->refresh();
+        $this->assertSame('Ouvert depuis 1998', $customer->allowed_facts);
+        $this->assertSame('5.00', $customer->monthly_cap_eur);
+        $this->assertSame(['site_text' => 'claude-haiku-5-5'], $customer->features);
+    }
+
+    public function test_admin_cannot_create_a_customer(): void
+    {
+        $this->actingAsRole(Role::Admin);
+
+        $this->get(AiCustomerResource::getUrl('create'))->assertForbidden();
+    }
+
+    public function test_editor_cannot_see_the_customers(): void
+    {
+        $this->actingAsRole(Role::Editor);
+
+        $this->get(AiCustomerResource::getUrl('index'))->assertForbidden();
+    }
+
+    public function test_list_shows_each_customer_spending_against_its_cap(): void
+    {
+        $this->actingAsRole(Role::Admin);
+        $customer = AiCustomer::factory()->create(['name' => 'Brasserie du Port', 'monthly_cap_eur' => 4]);
+        AiCall::factory()->forCustomer($customer)->costing(1.5)->create();
+
+        Livewire::test(ListAiCustomers::class)
+            ->assertCanSeeTableRecords([$customer, AiCustomer::internal()])
+            ->assertSee('Brasserie du Port')
+            ->assertSee('1,50 € / 4,00 €');
+    }
+
+    public function test_model_removed_from_the_price_grid_must_be_replaced_before_saving(): void
+    {
+        $this->actingAsRole(Role::SuperAdmin);
+        $customer = AiCustomer::factory()->create(['features' => ['site_text' => 'claude-ancien-modele'], 'monthly_cap_eur' => 5]);
+
+        Livewire::test(EditAiCustomer::class, ['record' => $customer->getRouteKey()])
+            ->fillForm(['monthly_cap_eur' => 8])
+            ->call('save')
+            ->assertHasFormErrors(['features.site_text']);
+
+        $this->assertSame('5.00', $customer->fresh()->monthly_cap_eur);
+        $this->assertNull($customer->modelFor('site_text'));
+    }
+
+    public function test_customer_cannot_be_deleted(): void
+    {
+        $this->expectException(LogicException::class);
+
+        AiCustomer::factory()->create()->delete();
+    }
+}

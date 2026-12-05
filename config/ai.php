@@ -2,26 +2,21 @@
 
 /*
 |--------------------------------------------------------------------------
-| Claude API — raccordement, prix et fonctions IA
+| Claude API — prix et fonctions IA
 |--------------------------------------------------------------------------
 |
-| La fiche de raccordement (plafond, taux, modèles) et la clé API sont
-| saisies dans Paramètres › IA et stockées dans `ai_connections`.
-| Ce fichier ne contient aucun secret.
+| Le compte Netmobile (clés API, taux, plafond global) est saisi dans
+| Paramètres › IA (`ai_connections`), les réglages de chaque client dans
+| Clients IA (`ai_customers`). Ce fichier ne contient aucun secret.
 |
 */
 
 return [
 
     /*
-    | Versions de la fiche de raccordement prises en charge.
-    */
-    'sheet_versions' => [1],
-
-    /*
     | Grille de prix, en dollars par million de tokens (Claude API, routage
     | global, sans mode rapide ni traitement par lots). Un modèle absent de
-    | cette grille est refusé dans la fiche.
+    | cette grille ne peut pas être attribué à un client.
     |
     | Relevé du 2026-12-05 sur https://platform.claude.com/docs/en/about-claude/pricing
     | - cache_write : écriture de cache 5 minutes (1,25 × l'entrée) ;
@@ -38,29 +33,71 @@ return [
     ],
 
     /*
-    | Fonctions IA du site (clés de `models` dans la fiche).
+    | Fonctions IA. Chaque client se voit attribuer un modèle par fonction.
+    | - scope : « site » pour les boutons du back-office de ce site (client
+    |   interne Netmobile), « gateway » pour les clients de la passerelle ;
     | - max_tokens : plafond de sortie, réflexion comprise ;
     | - effort : profondeur de réflexion (low pour la rédaction courte) ;
     | - max_input_bytes : taille maximale du texte envoyé (HTML retiré).
     */
     'features' => [
         'seo' => [
+            'scope' => 'site',
             'label' => 'Référencement (balise title et meta description)',
             'max_tokens' => 2000,
             'effort' => 'low',
             'max_input_bytes' => 50000,
         ],
         'excerpt' => [
+            'scope' => 'site',
             'label' => 'Description courte',
             'max_tokens' => 2000,
             'effort' => 'low',
             'max_input_bytes' => 50000,
         ],
         'alt_text' => [
+            'scope' => 'site',
             'label' => 'Texte alternatif des images',
             'max_tokens' => 1500,
             'effort' => 'low',
             'max_input_bytes' => 10000,
+        ],
+
+        // Passerelle des clients : limites provisoires, ajustées avec chaque fonction.
+        'site_text' => [
+            'scope' => 'gateway',
+            'label' => 'Textes du site (plats, produits, services, pages)',
+            'max_tokens' => 3000,
+            'effort' => 'low',
+            'max_input_bytes' => 30000,
+        ],
+        'social_post' => [
+            'scope' => 'gateway',
+            'label' => 'Publications pour les réseaux sociaux',
+            'max_tokens' => 2000,
+            'effort' => 'low',
+            'max_input_bytes' => 20000,
+        ],
+        'review_reply' => [
+            'scope' => 'gateway',
+            'label' => 'Réponses aux avis',
+            'max_tokens' => 1500,
+            'effort' => 'low',
+            'max_input_bytes' => 10000,
+        ],
+        'translation' => [
+            'scope' => 'gateway',
+            'label' => 'Traductions',
+            'max_tokens' => 12000,
+            'effort' => 'low',
+            'max_input_bytes' => 20000,
+        ],
+        'seo_geo_analysis' => [
+            'scope' => 'gateway',
+            'label' => 'Analyse SEO/GEO',
+            'max_tokens' => 6000,
+            'effort' => 'medium',
+            'max_input_bytes' => 80000,
         ],
     ],
 

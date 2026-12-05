@@ -16,7 +16,7 @@ use LogicException;
  * settled once with the real cost; never modified afterwards nor deleted.
  */
 #[Fillable([
-    'user_id', 'feature', 'model', 'status', 'input_tokens', 'output_tokens',
+    'ai_customer_id', 'user_id', 'feature', 'model', 'status', 'input_tokens', 'output_tokens',
     'cache_read_tokens', 'cache_write_tokens', 'cost_usd', 'cost_eur', 'usd_to_eur',
     'subject_type', 'subject_id', 'error_message',
 ])]
@@ -53,6 +53,14 @@ class AiCall extends Model
             'cost_eur' => 'decimal:6',
             'usd_to_eur' => 'decimal:4',
         ];
+    }
+
+    /**
+     * @return BelongsTo<AiCustomer, $this>
+     */
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(AiCustomer::class, 'ai_customer_id');
     }
 
     /**

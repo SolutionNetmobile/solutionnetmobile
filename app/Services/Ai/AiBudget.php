@@ -5,6 +5,7 @@ namespace App\Services\Ai;
 use App\Enums\AiCallStatus;
 use App\Models\AiCall;
 use App\Models\AiConnection;
+use App\Models\AiCustomer;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
@@ -14,9 +15,10 @@ use Illuminate\Support\Facades\DB;
  * Monthly cap enforcement, before every call.
  *
  * The maximum cost of a call is reserved (a "pending" registry row) under a
- * row lock on the connection, so that concurrent calls cannot overrun the cap.
- * The real cost replaces the reservation once the API has answered; a row left
- * pending keeps counting for its maximum.
+ * single row lock on the Netmobile account, so that concurrent calls cannot
+ * overrun the customer's cap nor the global cap. The real cost replaces the
+ * reservation once the API has answered; a row left pending keeps counting
+ * for its maximum.
  */
 class AiBudget
 {
@@ -25,34 +27,48 @@ class AiBudget
      *
      * @throws AiBudgetExceeded
      */
-    public function reserve(?User $user, string $feature, ?Model $subject, int $inputTokens, int $maxTokens, int $attempts): AiCall
+    public function reserve(AiCustomer $customer, ?User $user, string $feature, ?Model $subject, int $inputTokens, int $maxTokens, int $attempts): AiCall
     {
-        return DB::transaction(function () use ($user, $feature, $subject, $inputTokens, $maxTokens, $attempts): AiCall {
-            $connection = AiConnection::query()->oldest('id')->lockForUpdate()->first();
-            $sheet = $connection?->hasApiKey() ? $connection->connectionSheet() : null;
-            $model = $sheet?->modelFor($feature);
-            $price = $model !== null ? config("ai.prices.{$model}") : null;
+        return DB::transaction(function () use ($customer, $user, $feature, $subject, $inputTokens, $maxTokens, $attempts): AiCall {
+            $account = AiConnection::query()->oldest('id')->lockForUpdate()->first();
+            $customer = AiCustomer::query()->findOrFail($customer->getKey());
 
-            if ($sheet === null || $model === null || ! is_array($price)) {
+            if ($account?->apiKeyFor($customer) === null) {
                 throw AiBudgetExceeded::notConnected();
             }
 
-            $maximumUsd = AiCost::maximumUsd($price, $inputTokens, $maxTokens, $attempts);
-            $maximumEur = round($maximumUsd * $sheet->usdToEur, 6);
-            $remainingEur = $sheet->monthlyCapEur - $this->spentThisMonthEur();
+            if (! $customer->is_active) {
+                throw AiBudgetExceeded::suspended();
+            }
 
-            if ($maximumEur > $remainingEur) {
-                throw AiBudgetExceeded::forAmounts($remainingEur, $maximumEur);
+            $model = $customer->modelFor($feature);
+
+            if ($model === null) {
+                throw AiBudgetExceeded::featureNotGranted();
+            }
+
+            $usdToEur = (float) $account->usd_to_eur;
+            $maximumUsd = AiCost::maximumUsd(config("ai.prices.{$model}"), $inputTokens, $maxTokens, $attempts);
+            $maximumEur = round($maximumUsd * $usdToEur, 6);
+            $customerRemainingEur = (float) $customer->monthly_cap_eur - $this->spentThisMonthEur($customer);
+
+            if ($maximumEur > $customerRemainingEur) {
+                throw AiBudgetExceeded::forAmounts($customerRemainingEur, $maximumEur);
+            }
+
+            if ($maximumEur > (float) $account->monthly_cap_eur - $this->spentThisMonthEur()) {
+                throw AiBudgetExceeded::globalCapReached();
             }
 
             return AiCall::query()->create([
+                'ai_customer_id' => $customer->id,
                 'user_id' => $user?->id,
                 'feature' => $feature,
                 'model' => $model,
                 'status' => AiCallStatus::Pending,
                 'cost_usd' => $maximumUsd,
                 'cost_eur' => $maximumEur,
-                'usd_to_eur' => $sheet->usdToEur,
+                'usd_to_eur' => $usdToEur,
                 'subject_type' => $subject?->getMorphClass(),
                 'subject_id' => $subject?->getKey(),
             ]);
@@ -94,36 +110,55 @@ class AiBudget
     }
 
     /**
-     * Spent (and reserved) this calendar month, in euros.
+     * Spent (and reserved) this calendar month, in euros: by one customer, or by all.
      */
-    public function spentThisMonthEur(): float
+    public function spentThisMonthEur(?AiCustomer $customer = null): float
     {
         [$start, $end] = $this->currentMonth();
 
         return round((float) AiCall::query()
+            ->when($customer !== null, fn ($query) => $query->where('ai_customer_id', $customer->id))
             ->where('created_at', '>=', $start)
             ->where('created_at', '<', $end)
             ->sum('cost_eur'), 6);
     }
 
     /**
-     * Budget state for the dashboard and the settings page (null when not connected).
+     * Spent this month per customer id, in one query.
+     *
+     * @return array<int, float>
+     */
+    public function spentThisMonthByCustomer(): array
+    {
+        [$start, $end] = $this->currentMonth();
+
+        return AiCall::query()
+            ->where('created_at', '>=', $start)
+            ->where('created_at', '<', $end)
+            ->groupBy('ai_customer_id')
+            ->selectRaw('ai_customer_id, SUM(cost_eur) as spent')
+            ->pluck('spent', 'ai_customer_id')
+            ->map(fn (mixed $spent): float => round((float) $spent, 6))
+            ->all();
+    }
+
+    /**
+     * Global budget state for the dashboard (null while no key is set).
      *
      * @return array{spent: float, cap: float, alert_threshold: float}|null
      */
     public function summary(): ?array
     {
-        $connection = AiConnection::query()->oldest('id')->first();
-        $sheet = $connection?->isConnected() ? $connection->connectionSheet() : null;
+        $account = AiConnection::query()->oldest('id')->first();
 
-        if ($sheet === null) {
+        if ($account === null || (! $account->hasApiKey() && ! $account->hasClientsApiKey())) {
             return null;
         }
 
         return [
             'spent' => $this->spentThisMonthEur(),
-            'cap' => $sheet->monthlyCapEur,
-            'alert_threshold' => $sheet->alertThreshold,
+            'cap' => (float) $account->monthly_cap_eur,
+            'alert_threshold' => (float) $account->alert_threshold,
         ];
     }
 

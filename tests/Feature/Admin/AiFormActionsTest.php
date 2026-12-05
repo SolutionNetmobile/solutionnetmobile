@@ -12,11 +12,13 @@ use App\Models\AiConnection;
 use App\Models\Client;
 use App\Models\Page;
 use App\Models\Prestation;
+use App\Services\Ai\AiAssistant;
 use App\Services\Ai\ClaudeApiError;
 use App\Services\Ai\ClaudeGateway;
 use App\Services\Ai\ClaudeRequest;
 use App\Services\Ai\ClaudeResponse;
 use App\Services\Ai\TokenUsage;
+use Database\Factories\AiCustomerFactory;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -36,6 +38,7 @@ class AiFormActionsTest extends TestCase
     public function test_seo_button_fills_the_form_without_saving(): void
     {
         AiConnection::factory()->create();
+        AiCustomerFactory::readyInternal();
         $this->actingAsRole(Role::Editor);
         $prestation = Prestation::factory()->create(['meta_title' => 'Ancien titre', 'meta_description' => null]);
 
@@ -58,6 +61,7 @@ class AiFormActionsTest extends TestCase
     public function test_claude_is_called_outside_any_database_transaction(): void
     {
         AiConnection::factory()->create();
+        AiCustomerFactory::readyInternal();
         $this->actingAsRole(Role::Editor);
         $prestation = Prestation::factory()->create();
         $testTransactionLevel = DB::transactionLevel();
@@ -80,6 +84,7 @@ class AiFormActionsTest extends TestCase
     public function test_saving_after_the_proposal_keeps_it(): void
     {
         AiConnection::factory()->create();
+        AiCustomerFactory::readyInternal();
         $this->actingAsRole(Role::Editor);
         $prestation = Prestation::factory()->create();
 
@@ -96,6 +101,7 @@ class AiFormActionsTest extends TestCase
     public function test_claude_receives_saved_data_without_amounts_nor_contact_details(): void
     {
         AiConnection::factory()->create();
+        AiCustomerFactory::readyInternal();
         $this->actingAsRole(Role::Editor);
         $prestation = Prestation::factory()->create([
             'title' => 'Maintenance',
@@ -124,6 +130,7 @@ class AiFormActionsTest extends TestCase
     {
         Storage::fake('public');
         AiConnection::factory()->create();
+        AiCustomerFactory::readyInternal();
         $this->actingAsRole(Role::Editor);
         $path = UploadedFile::fake()->image('photo.png', 640, 360)->store('prestations', 'public');
         $prestation = Prestation::factory()->create(['image' => $path]);
@@ -146,6 +153,7 @@ class AiFormActionsTest extends TestCase
     {
         Storage::fake('public');
         AiConnection::factory()->create();
+        AiCustomerFactory::readyInternal();
         $this->actingAsRole(Role::Editor);
         Storage::disk('public')->put('clients/logo.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>');
         $client = Client::factory()->create(['logo' => 'clients/logo.svg']);
@@ -162,6 +170,7 @@ class AiFormActionsTest extends TestCase
     public function test_page_seo_button_works_too(): void
     {
         AiConnection::factory()->create();
+        AiCustomerFactory::readyInternal();
         $this->actingAsRole(Role::Admin);
         $page = Page::factory()->create();
 
@@ -175,6 +184,7 @@ class AiFormActionsTest extends TestCase
     public function test_api_failure_shows_a_french_message_and_leaves_the_form_unchanged(): void
     {
         AiConnection::factory()->create();
+        AiCustomerFactory::readyInternal();
         $this->actingAsRole(Role::Editor);
         $prestation = Prestation::factory()->create(['excerpt' => 'Texte d’origine.']);
 
@@ -189,6 +199,7 @@ class AiFormActionsTest extends TestCase
     public function test_buttons_are_visible_to_editors_once_connected(): void
     {
         AiConnection::factory()->create();
+        AiCustomerFactory::readyInternal();
         $this->actingAsRole(Role::Editor);
         $prestation = Prestation::factory()->create();
 
@@ -201,6 +212,34 @@ class AiFormActionsTest extends TestCase
     public function test_buttons_are_hidden_while_the_site_is_not_connected(): void
     {
         AiConnection::factory()->withoutApiKey()->create();
+        AiCustomerFactory::readyInternal();
+        $this->actingAsRole(Role::Editor);
+        $prestation = Prestation::factory()->create();
+
+        Livewire::test(EditPrestation::class, ['record' => $prestation->getRouteKey()])
+            ->assertDontSee('Proposer avec l’IA');
+    }
+
+    public function test_only_the_features_granted_to_the_site_get_a_button(): void
+    {
+        AiConnection::factory()->create();
+        AiCustomerFactory::readyInternal(['features' => ['excerpt' => 'claude-haiku-5-5']]);
+        $editor = $this->actingAsRole(Role::Editor);
+        $prestation = Prestation::factory()->create();
+
+        Livewire::test(EditPrestation::class, ['record' => $prestation->getRouteKey()])
+            ->assertActionVisible(TestAction::make('aiExcerpt')->schemaComponent('excerpt'))
+            ->assertSee('Proposer avec l’IA');
+
+        $this->assertTrue(app(AiAssistant::class)->isAvailableFor($editor, 'excerpt'));
+        $this->assertFalse(app(AiAssistant::class)->isAvailableFor($editor, 'seo'));
+        $this->assertFalse(app(AiAssistant::class)->isAvailableFor($editor, 'alt_text'));
+    }
+
+    public function test_buttons_are_hidden_while_the_site_is_suspended(): void
+    {
+        AiConnection::factory()->create();
+        AiCustomerFactory::readyInternal(['is_active' => false]);
         $this->actingAsRole(Role::Editor);
         $prestation = Prestation::factory()->create();
 
@@ -211,6 +250,7 @@ class AiFormActionsTest extends TestCase
     public function test_buttons_are_hidden_without_the_ai_permission(): void
     {
         AiConnection::factory()->create();
+        AiCustomerFactory::readyInternal();
         $editor = $this->actingAsRole(Role::Editor);
         $editor->roles->first()->revokePermissionTo('ai.use');
         $prestation = Prestation::factory()->create();
@@ -224,6 +264,7 @@ class AiFormActionsTest extends TestCase
     public function test_buttons_are_hidden_on_creation(): void
     {
         AiConnection::factory()->create();
+        AiCustomerFactory::readyInternal();
         $this->actingAsRole(Role::Editor);
 
         Livewire::test(CreatePrestation::class)
