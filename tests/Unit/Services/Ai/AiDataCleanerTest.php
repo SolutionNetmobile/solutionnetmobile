@@ -52,6 +52,12 @@ class AiDataCleanerTest extends TestCase
         $this->assertSame("Entrée\nPlat & dessert", (new AiDataCleaner)->clean('<p>Entrée</p><p><strong>Plat</strong> &amp; dessert</p>'));
     }
 
+    public function test_text_that_merely_looks_like_a_tag_is_kept(): void
+    {
+        $this->assertSame('J’adore <3 ce resto, 2 < 3 et a<b, merci', (new AiDataCleaner)->clean('J’adore <3 ce resto, 2 < 3 et a<b, merci'));
+        $this->assertSame('Bon', (new AiDataCleaner)->clean('<!-- note --><script>alert(1)</script><em class="x">Bon</em>'));
+    }
+
     public function test_author_name_is_removed_in_full_and_by_parts(): void
     {
         $cleaner = new AiDataCleaner;

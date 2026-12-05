@@ -67,7 +67,7 @@ Idempotency-Key: 7f3c9b2e-4d1a-4c8e-9a51-0b6f2e8d1c47
 | Plafond mensuel du client (en euros, fixé par Netmobile) | selon la formule | `402 budget_exceeded` |
 | Plafond mensuel global de Netmobile | — | `503 global_cap_reached` |
 | Langues par demande | 5 (3 pour `social_post` et `translation`, 1 pour `review_reply` et `seo_geo_analysis`) | `422 invalid_request` |
-| Tentatives avec un jeton invalide, par adresse IP | 20 par minute | `429 rate_limited` |
+| Tentatives avec un jeton invalide, par adresse IP (un jeton valide passe toujours) | 20 par minute | `429 rate_limited` |
 
 - Le mois budgétaire est le mois calendaire de Paris.
 - Avant chaque demande, la passerelle réserve son **coût maximal** : une demande peut donc être refusée alors qu'il reste un peu de budget. Le coût réel, plus faible, est retenu dès la réponse.

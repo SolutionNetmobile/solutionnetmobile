@@ -148,7 +148,7 @@ class AiGatewayApiTest extends TestCase
         $this->callFeature($token, ['text' => 'x'])->assertUnauthorized();
     }
 
-    public function test_repeated_invalid_tokens_are_slowed_down_per_address(): void
+    public function test_repeated_invalid_tokens_are_slowed_down_per_address_without_blocking_valid_ones(): void
     {
         [, $token] = $this->customerWithToken(['anthropic_profile_id' => self::PROFILE_ID]);
 
@@ -156,13 +156,16 @@ class AiGatewayApiTest extends TestCase
             $this->getJson('/api/v1/ia/compte', ['X-Netmobile-Token' => 'nmia_'.str_repeat('z', 48)])->assertUnauthorized();
         }
 
-        $this->getJson('/api/v1/ia/compte', ['X-Netmobile-Token' => $token])
+        $this->getJson('/api/v1/ia/compte', ['X-Netmobile-Token' => 'nmia_'.str_repeat('y', 48)])
             ->assertStatus(429)
             ->assertHeader('Retry-After')
             ->assertJsonPath('error.code', 'rate_limited');
+
+        // Every customer may call from the same platform: a valid token always passes.
+        $this->getJson('/api/v1/ia/compte', ['X-Netmobile-Token' => $token])->assertOk();
         $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9'])
-            ->getJson('/api/v1/ia/compte', ['X-Netmobile-Token' => $token])
-            ->assertOk();
+            ->getJson('/api/v1/ia/compte', ['X-Netmobile-Token' => 'nmia_'.str_repeat('y', 48)])
+            ->assertUnauthorized();
     }
 
     public function test_suspended_customer_is_refused_without_billing(): void

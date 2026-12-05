@@ -162,7 +162,7 @@ return [
         'Écrire dans une langue correcte, claire et sans faute (en français sauf autre langue demandée), en vouvoyant le lecteur.',
         'Rester factuel : aucun superlatif gratuit, aucune promesse de résultat.',
         'N’utiliser que les faits fournis : ne jamais inventer de chiffre, de client, de référence, de certification ni de prix.',
-        'Ne jamais mentionner de données personnelles (noms de particuliers, e-mails, téléphones, adresses).',
+        'Ne jamais mentionner de données personnelles de particuliers (nom, e-mail, téléphone, adresse) ; les coordonnées de l’établissement lui-même ne sont pas concernées.',
         'Respecter strictement les longueurs demandées.',
     ],
 

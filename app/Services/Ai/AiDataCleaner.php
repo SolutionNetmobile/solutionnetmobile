@@ -33,7 +33,10 @@ class AiDataCleaner
 
     public function clean(?string $value, bool $keepPrices = false): string
     {
-        $text = html_entity_decode(strip_tags(str_replace(['</p>', '<br>', '<br/>', '<br />', '</li>', '</h2>', '</h3>'], "\n", (string) $value)), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        // Real tags only: strip_tags() would cut a review at « <3 ».
+        $text = str_replace(['</p>', '<br>', '<br/>', '<br />', '</li>', '</h2>', '</h3>'], "\n", (string) $value);
+        $text = (string) preg_replace(['~<!--.*?-->~s', '~<(script|style)\b[^>]*>.*?</\1\s*>~is', '~</?[a-z][a-z0-9-]*(?:\s[^<>]*)?/?>~i'], '', $text);
+        $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
         $text = (string) preg_replace([
             '/[\w.+-]+@[\w-]+(\.[\w-]+)+/u',

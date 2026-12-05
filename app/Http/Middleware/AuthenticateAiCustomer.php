@@ -15,6 +15,9 @@ use Symfony\Component\HttpFoundation\Response;
  * X-Netmobile-Token header (never in the URL, never logged). A dedicated
  * header leaves Authorization free for the recette's HTTP password. Declared
  * as an authentication middleware so that it runs before the rate limiter.
+ *
+ * Failed attempts are throttled per IP address; a valid token always passes,
+ * since every customer may call from the same platform.
  */
 class AuthenticateAiCustomer implements AuthenticatesRequests
 {
@@ -29,6 +32,15 @@ class AuthenticateAiCustomer implements AuthenticatesRequests
 
     public function handle(Request $request, Closure $next): Response
     {
+        $token = (string) $request->header(self::HEADER, '');
+        $customer = $token === '' ? null : $this->customers->findByToken($token);
+
+        if ($customer !== null) {
+            $request->attributes->set('ai_customer', $customer);
+
+            return $next($request);
+        }
+
         $failuresKey = 'ai-gateway-auth:'.$request->ip();
 
         if (RateLimiter::tooManyAttempts($failuresKey, self::MAX_FAILURES_PER_MINUTE)) {
@@ -36,17 +48,8 @@ class AuthenticateAiCustomer implements AuthenticatesRequests
                 ->toResponse(RateLimiter::availableIn($failuresKey));
         }
 
-        $token = (string) $request->header(self::HEADER, '');
-        $customer = $token === '' ? null : $this->customers->findByToken($token);
+        RateLimiter::hit($failuresKey, 60);
 
-        if ($customer === null) {
-            RateLimiter::hit($failuresKey, 60);
-
-            return (new GatewayError('Jeton d’API absent ou invalide.', 'unauthenticated'))->toResponse();
-        }
-
-        $request->attributes->set('ai_customer', $customer);
-
-        return $next($request);
+        return (new GatewayError('Jeton d’API absent ou invalide.', 'unauthenticated'))->toResponse();
     }
 }

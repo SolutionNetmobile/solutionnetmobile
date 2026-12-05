@@ -46,6 +46,7 @@ class AiGatewayFeaturesTest extends TestCase
         $this->assertStringContainsString('Pommes du verger, [montant retiré], commande au [téléphone retiré] ou [e-mail retiré]', $this->sent->text);
         $this->assertStringNotContainsString('8,50', $this->sent->text);
         $this->assertStringContainsString('Ne jamais mentionner de prix.', $this->sent->system);
+        $this->assertStringContainsString('ce n’est ni une anomalie ni une information manquante', $this->sent->system);
         $this->assertSame(['fr', 'en'], $this->sent->schema['required']);
         $this->assertSame(config('ai.features.site_text.max_tokens'), $this->sent->maxTokens);
     }
