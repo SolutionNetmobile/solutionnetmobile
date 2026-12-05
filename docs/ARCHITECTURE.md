@@ -21,14 +21,14 @@ Navigateur ──► Laravel (routes/web.php)
 | `app/Models` | Modèles Eloquent ; `Concerns/` : vidage du cache public et URLs des médias. |
 | `app/Http/Controllers` | `HomeController`, `PrestationController`, `PageController`, `ContactController`, `SeoController`. |
 | `app/Http/Requests` | `StoreContactRequest` : validation, nettoyage et anti-spam du formulaire. |
-| `app/Services` | `SettingsService` (paramètres en cache), `PublicContentService` (contenus publics en cache), `ContactService` (enregistrement, notification, purge RGPD), `ContactExporter` (CSV), `DashboardStatistics`, `ImageOptimizer` (WebP, contrôle des SVG). `Ai/` : compte Netmobile (`AiSettingsService`), clients IA (`AiCustomerService` : réglages, jetons d’API),  garde-fou budgétaire (`AiBudget`, `AiCost`), point d’appel unique (`AiAssistant` derrière l’interface `ClaudeGateway`, implémentée par `AnthropicClaudeGateway` avec le SDK officiel), fonctions IA du site (`AiWriter`). |
+| `app/Services` | `SettingsService` (paramètres en cache), `PublicContentService` (contenus publics en cache), `ContactService` (enregistrement, notification, purge RGPD), `ContactExporter` (CSV), `DashboardStatistics`, `ImageOptimizer` (WebP, contrôle des SVG). `Ai/` : compte Netmobile (`AiSettingsService`), clients IA (`AiCustomerService` : réglages, jetons d’API, profil Anthropic du client), garde-fou budgétaire (`AiBudget`, `AiCost`), point d’appel unique (`AiAssistant` derrière l’interface `ClaudeGateway`, implémentée par `AnthropicClaudeGateway` avec le SDK officiel), fonctions IA du site (`AiWriter`). `Ai/Gateway/` : passerelle des clients (`AiIdempotency`, `GatewayError` et ses codes stables, interface `GatewayFeature` d’une fonction). |
 | `app/Policies` | `ModulePolicy` traduit les droits Laravel (viewAny, create…) en permissions `module.action`. |
 | `app/Support` | `Permissions` (source unique des permissions par rôle), `Html` (nettoyage du texte riche). |
 | `app/Filament` | Ressources, pages de paramètres, widgets, champs réutilisables (`Support/Fields`). |
 | `resources/views/components` | Composants Blade : `layouts/app`, `site/header`, `site/footer`, `site/logo`, `site/icon`, `button`, `section-heading`, `prestation-card`, `client-logo`, `cta`, `contact-form`, `form/field`, `hero-illustration`. |
 | `resources/views/pages` | Accueil, détail d'une prestation, page de contenu. |
 | `config/site.php` | Couleurs de marque, valeurs par défaut des paramètres, icônes disponibles. |
-| `config/ai.php` | Grille de prix Claude (date du relevé), fonctions IA (`scope` site ou passerelle, `max_tokens`, effort, taille d’entrée), langues, charte Netmobile, délai et nouvelles tentatives, demandes simultanées autorisées (par client et au total). |
+| `config/ai.php` | Grille de prix Claude (date du relevé), fonctions IA (`scope` site ou passerelle, `max_tokens`, effort, taille d’entrée), langues, charte Netmobile, délai et nouvelles tentatives, demandes simultanées autorisées (par client et au total), langues par demande, demandes par minute de la passerelle. |
 
 Les couleurs du site public sont définies une seule fois dans `resources/css/app.css` (`@theme`).
 Le panel Filament lit `config/site.php`.
@@ -49,6 +49,7 @@ Le panel Filament lit `config/site.php`.
 | `ai_connections` | Compte Netmobile (une ligne) | clés API chiffrées des organisations Netmobile et Clients (jamais réaffichées), taux $ → €, plafond global et seuil d’alerte |
 | `ai_customers` | Clients IA | plafond mensuel, seuil, fonctions accordées avec leur modèle, complément de charte, faits autorisés, statut, empreinte SHA-256 du jeton d’API ; `is_internal` = le site de l’agence ; jamais supprimés (suspendus) |
 | `ai_connection_logs` | Journal du compte et des clients IA | auteur, client concerné, type de changement, réglages enregistrés (jamais une clé ni un jeton) |
+| `ai_gateway_requests` | Clés d’idempotence de la passerelle | client, clé, fonction, empreinte SHA-256 de la demande, réponse facturée chiffrée ; supprimées après 24 h (`ai:purge-gateway-requests`, toutes les heures) |
 | `ai_calls` | Registre des appels à Claude | client, statut, tokens, coût en $ et en €, objet concerné ; aucun contenu de demande ; modifié une seule fois (réserve → coût réel), jamais supprimé |
 
 Relations : `Contact hasMany ContactNote`, `ContactNote belongsTo Contact` et `belongsTo User (author)`,
@@ -68,6 +69,8 @@ Chaque changement de statut d'un prospect crée automatiquement une entrée `sta
 | Clients IA : création, plafond, fonctions, suspension, jeton | ✓ | lecture | — |
 | Clients IA : complément de charte, faits autorisés | ✓ | ✓ | — |
 | Boutons « Proposer avec l’IA » (`ai.use`) | ✓ | ✓ | ✓ |
+
+Les clients de la passerelle ne sont pas des utilisateurs du back-office : ils appellent `/api/v1/ia/…` avec leur jeton (en-tête `X-Netmobile-Token`, contrat : `docs/API-PASSERELLE-IA.md`).
 | Utilisateurs | ✓ | ✓ (sauf super admins) | — |
 | Rôles & permissions | ✓ | — | — |
 

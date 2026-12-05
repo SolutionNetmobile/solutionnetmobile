@@ -13,8 +13,9 @@ use Psr\Http\Message\ResponseInterface;
 use Throwable;
 
 /**
- * Claude API through the official SDK: the site's key, a bounded timeout,
- * the SDK's own retries, and structured outputs only.
+ * Claude API through the official SDK: the caller's key, a bounded timeout,
+ * the SDK's own retries, structured outputs only, and the customer's user
+ * profile on gateway requests.
  */
 class AnthropicClaudeGateway implements ClaudeGateway
 {
@@ -66,12 +67,38 @@ class AnthropicClaudeGateway implements ClaudeGateway
                     'format' => ['type' => 'json_schema', 'schema' => $request->schema],
                 ],
                 system: $request->system,
+                userProfileID: $request->userProfileId,
             );
         } catch (AnthropicException $exception) {
             throw new ClaudeApiError($exception::class.': '.$exception->getMessage(), $interruptedAttempts, $exception);
         }
 
         return $this->toResponse($message, $interruptedAttempts);
+    }
+
+    public function createUserProfile(#[\SensitiveParameter] string $apiKey, string $name, string $referenceId): string
+    {
+        // No retry: creating a profile is not idempotent, a retry could create a second one.
+        $client = new Client(
+            apiKey: $apiKey,
+            baseUrl: $this->baseUrl,
+            requestOptions: [
+                'transporter' => $this->httpClient ?? new GuzzleClient(['timeout' => 15, 'connect_timeout' => 10]),
+                'maxRetries' => 0,
+            ],
+            openTelemetry: false,
+        );
+
+        try {
+            // application: Netmobile sells a product built on the API (not raw resold inference).
+            return $client->userProfiles->create(
+                accessType: 'application',
+                externalUserDetails: ['entityType' => 'business', 'referenceID' => $referenceId],
+                name: $name,
+            )->id;
+        } catch (AnthropicException $exception) {
+            throw new ClaudeApiError($exception::class.': '.$exception->getMessage(), 0, $exception);
+        }
     }
 
     /**

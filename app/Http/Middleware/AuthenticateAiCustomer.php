@@ -1,0 +1,37 @@
+<?php
+
+namespace App\Http\Middleware;
+
+use App\Services\Ai\AiCustomerService;
+use App\Services\Ai\Gateway\GatewayError;
+use Closure;
+use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
+
+/**
+ * Gateway API: the caller is the AI customer whose token is in the
+ * X-Netmobile-Token header (never in the URL, never logged). A dedicated
+ * header leaves Authorization free for the recette's HTTP password. Declared
+ * as an authentication middleware so that it runs before the rate limiter.
+ */
+class AuthenticateAiCustomer implements AuthenticatesRequests
+{
+    public const string HEADER = 'X-Netmobile-Token';
+
+    public function __construct(private readonly AiCustomerService $customers) {}
+
+    public function handle(Request $request, Closure $next): Response
+    {
+        $token = (string) $request->header(self::HEADER, '');
+        $customer = $token === '' ? null : $this->customers->findByToken($token);
+
+        if ($customer === null) {
+            return (new GatewayError('Jeton d’API absent ou invalide.', 'unauthenticated'))->toResponse();
+        }
+
+        $request->attributes->set('ai_customer', $customer);
+
+        return $next($request);
+    }
+}

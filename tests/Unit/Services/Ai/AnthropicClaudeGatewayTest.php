@@ -52,6 +52,57 @@ class AnthropicClaudeGatewayTest extends TestCase
         $this->assertSame('image', $body['messages'][0]['content'][0]['type']);
         $this->assertSame(['type' => 'base64', 'media_type' => 'image/png', 'data' => base64_encode('png-bytes')], $body['messages'][0]['content'][0]['source']);
         $this->assertSame(['type' => 'text', 'text' => 'Texte'], $body['messages'][0]['content'][1]);
+        $this->assertFalse($sent->hasHeader('anthropic-user-profile-id'));
+    }
+
+    public function test_gateway_customer_request_is_attributed_to_its_user_profile(): void
+    {
+        $gateway = $this->gateway([$this->messageResponse('end_turn', '{"fr":{"text":"Bonjour"}}')]);
+
+        $gateway->send($this->fakeKey(), $this->request(userProfileId: 'uprof_01Test'));
+
+        $this->assertSame('uprof_01Test', $this->history[0]['request']->getHeaderLine('anthropic-user-profile-id'));
+    }
+
+    public function test_creates_a_user_profile_once_without_retrying(): void
+    {
+        $gateway = $this->gateway([new Response(200, ['Content-Type' => 'application/json'], json_encode([
+            'type' => 'user_profile',
+            'id' => 'uprof_01Test',
+            'access_type' => 'application',
+            'created_at' => '2026-12-05T10:00:00Z',
+            'updated_at' => '2026-12-05T10:00:00Z',
+            'enforcement_actions' => [],
+            'enforcement_status' => 'active',
+            'external_user_details' => ['entity_type' => 'business', 'reference_id' => 'netmobile-client-7'],
+            'metadata' => [],
+            'name' => 'Restaurant Le Lavoir',
+            'programs' => [],
+        ]))]);
+
+        $this->assertSame('uprof_01Test', $gateway->createUserProfile($this->fakeKey(), 'Restaurant Le Lavoir', 'netmobile-client-7'));
+
+        $sent = $this->history[0]['request'];
+        $body = json_decode((string) $sent->getBody(), true);
+        $this->assertSame('https://api.anthropic.com/v1/user_profiles', (string) $sent->getUri());
+        $this->assertSame('application', $body['access_type']);
+        $this->assertSame('Restaurant Le Lavoir', $body['name']);
+        $this->assertSame(['entity_type' => 'business', 'reference_id' => 'netmobile-client-7'], $body['external_user_details']);
+    }
+
+    public function test_user_profile_creation_is_not_retried_on_server_error(): void
+    {
+        $gateway = $this->gateway([
+            new Response(529, ['Content-Type' => 'application/json'], json_encode(['type' => 'error', 'error' => ['type' => 'overloaded_error', 'message' => 'Overloaded']])),
+            $this->messageResponse('end_turn', '{}'),
+        ]);
+
+        try {
+            $gateway->createUserProfile($this->fakeKey(), 'Client', 'netmobile-client-1');
+            $this->fail('A gateway error was expected.');
+        } catch (ClaudeApiError) {
+            $this->assertCount(1, $this->history);
+        }
     }
 
     public function test_reads_the_refusal_category(): void
@@ -117,7 +168,7 @@ class AnthropicClaudeGatewayTest extends TestCase
         return new AnthropicClaudeGateway('https://api.anthropic.com', 60, 1, new Client(['handler' => $stack]));
     }
 
-    private function request(): ClaudeRequest
+    private function request(?string $userProfileId = null): ClaudeRequest
     {
         return new ClaudeRequest(
             model: 'claude-haiku-5-5',
@@ -127,6 +178,7 @@ class AnthropicClaudeGatewayTest extends TestCase
             schema: $this->schema(),
             maxTokens: 1500,
             effort: 'low',
+            userProfileId: $userProfileId,
         );
     }
 

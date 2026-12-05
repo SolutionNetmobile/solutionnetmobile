@@ -36,7 +36,10 @@ class AiCustomerService
      */
     private const array EDITORIAL_FIELDS = ['tone_charter', 'allowed_facts'];
 
-    public function __construct(private readonly AiSettingsService $settings) {}
+    public function __construct(
+        private readonly AiSettingsService $settings,
+        private readonly ClaudeGateway $gateway,
+    ) {}
 
     /**
      * @param  array{name: string, monthly_cap_eur: float|int|string, alert_threshold: float|int|string, features?: array<string, string|null>|null, tone_charter?: string|null, allowed_facts?: string|null}  $attributes
@@ -159,6 +162,41 @@ class AiCustomerService
         DB::transaction(function () use ($author, $customer): void {
             $customer->forceFill(['api_token_hash' => null, 'api_token_hint' => null, 'api_token_issued_at' => null])->save();
             $this->log($author, $customer, AiConnectionChange::TokenRevoked);
+        });
+    }
+
+    /**
+     * The customer's Anthropic user profile, created on first need with the
+     * customers organization key. Creation is not idempotent: it happens once,
+     * under a lock on the customer row, and its id is stored.
+     *
+     * @throws AiBudgetExceeded when the customers organization key is missing
+     * @throws ClaudeApiError when the API does not answer (nothing stored, retried next time)
+     */
+    public function ensureUserProfile(AiCustomer $customer): string
+    {
+        if (filled($customer->anthropic_profile_id)) {
+            return $customer->anthropic_profile_id;
+        }
+
+        $apiKey = $this->settings->connection()->apiKeyFor($customer);
+
+        if ($customer->is_internal || $apiKey === null) {
+            throw AiBudgetExceeded::notConnected();
+        }
+
+        return DB::transaction(function () use ($customer, $apiKey): string {
+            $locked = AiCustomer::query()->lockForUpdate()->findOrFail($customer->id);
+
+            if (blank($locked->anthropic_profile_id)) {
+                $locked->forceFill([
+                    'anthropic_profile_id' => $this->gateway->createUserProfile($apiKey, $locked->name, 'netmobile-client-'.$locked->id),
+                ])->save();
+            }
+
+            $customer->anthropic_profile_id = $locked->anthropic_profile_id;
+
+            return $locked->anthropic_profile_id;
         });
     }
 

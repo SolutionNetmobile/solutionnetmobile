@@ -38,7 +38,9 @@ return [
     |   interne Netmobile), « gateway » pour les clients de la passerelle ;
     | - max_tokens : plafond de sortie, réflexion comprise ;
     | - effort : profondeur de réflexion (low pour la rédaction courte) ;
-    | - max_input_bytes : taille maximale du texte envoyé (HTML retiré).
+    | - max_input_bytes : taille maximale du texte envoyé (HTML retiré) ;
+    | - handler (passerelle) : classe App\Services\Ai\Gateway\GatewayFeature ;
+    |   tant qu'elle est absente, la fonction n'est pas proposée par l'API.
     */
     'features' => [
         'seo' => [
@@ -107,6 +109,17 @@ return [
     'locales' => [
         'fr' => 'Français',
     ],
+
+    /*
+    | Langues par demande au plus : la réponse grandit avec leur nombre alors
+    | que max_tokens est fixe.
+    */
+    'max_locales' => 5,
+
+    /*
+    | Passerelle : demandes par minute et par client, toutes fonctions confondues.
+    */
+    'gateway_requests_per_minute' => 30,
 
     /*
     | Charte imposée par Netmobile, prioritaire sur le complément saisi dans

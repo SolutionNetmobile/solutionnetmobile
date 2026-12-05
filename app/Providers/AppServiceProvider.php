@@ -6,11 +6,13 @@ use App\Enums\Role;
 use App\Models\User;
 use App\Services\Ai\AnthropicClaudeGateway;
 use App\Services\Ai\ClaudeGateway;
+use App\Services\Ai\Gateway\GatewayError;
 use App\Services\PublicContentService;
 use App\Services\SettingsService;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
@@ -56,6 +58,16 @@ class AppServiceProvider extends ServiceProvider
                 Limit::perMinute(3)->by($request->ip()),
                 Limit::perDay(20)->by($request->ip()),
             ];
+        });
+
+        // Gateway API: per AI customer (authenticated before the limiter), in the contract's error format.
+        RateLimiter::for('ai-gateway', function (Request $request): Limit {
+            return Limit::perMinute((int) config('ai.gateway_requests_per_minute'))
+                ->by('ai-customer:'.$request->attributes->get('ai_customer')?->id)
+                ->response(fn (Request $request, array $headers): JsonResponse => (new GatewayError(
+                    'Trop de demandes en peu de temps. Réessayez dans un instant.',
+                    'rate_limited',
+                ))->toResponse((int) ($headers['Retry-After'] ?? 60)));
         });
 
         Event::listen(Login::class, function (Login $event): void {

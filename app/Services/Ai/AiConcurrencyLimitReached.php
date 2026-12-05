@@ -11,11 +11,11 @@ class AiConcurrencyLimitReached extends AiBudgetExceeded
 {
     public static function forCustomer(): self
     {
-        return new self('Trop de demandes IA sont déjà en cours pour ce compte. Réessayez dans un instant.');
+        return new self('Trop de demandes IA sont déjà en cours pour ce compte. Réessayez dans un instant.', 'too_many_requests');
     }
 
     public static function overall(): self
     {
-        return new self('Le service IA est très sollicité. Réessayez dans un instant.');
+        return new self('Le service IA est très sollicité. Réessayez dans un instant.', 'service_busy');
     }
 }

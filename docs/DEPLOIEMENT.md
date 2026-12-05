@@ -137,6 +137,13 @@ Puis, dans chaque environnement, connecté en super administrateur :
 2. **Paramètres › Clients IA** : régler le client interne « Netmobile » (plafond, fonctions et modèles), puis créer
    les clients de la passerelle et leur émettre un jeton d'API (affiché une seule fois).
 
+**Passerelle des clients** (`/api/v1/ia`, contrat : `docs/API-PASSERELLE-IA.md`) : aucun réglage serveur. En recette,
+l'application cliente envoie le mot de passe HTTP (`Authorization: Basic`) en plus de son jeton (`X-Netmobile-Token`).
+À sa première demande, chaque client reçoit un profil Anthropic créé avec la clé de l'organisation Clients ; son
+identifiant est conservé sur sa fiche. **Ne remplacez pas cette clé par celle d'une autre organisation** : les profils
+déjà créés n'y existeraient pas et les demandes seraient refusées. La purge horaire des réponses de la passerelle
+(`ai:purge-gateway-requests`) passe par la tâche cron existante.
+
 Tant qu'une fonction n'est pas accordée au client interne et que la clé Netmobile manque, son bouton IA reste
 masqué. Faire une première demande réelle en recette avant la production.
 

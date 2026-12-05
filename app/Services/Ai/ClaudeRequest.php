@@ -3,7 +3,8 @@
 namespace App\Services\Ai;
 
 /**
- * One structured-output request to Claude (without the API key).
+ * One structured-output request to Claude (without the API key). The user
+ * profile attributes a gateway customer's request to that customer.
  */
 final readonly class ClaudeRequest
 {
@@ -19,5 +20,6 @@ final readonly class ClaudeRequest
         public array $schema,
         public int $maxTokens,
         public string $effort,
+        public ?string $userProfileId = null,
     ) {}
 }
