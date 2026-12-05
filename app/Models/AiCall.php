@@ -3,8 +3,10 @@
 namespace App\Models;
 
 use App\Enums\AiCallStatus;
+use Carbon\CarbonInterface;
 use Database\Factories\AiCallFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -77,5 +79,16 @@ class AiCall extends Model
     public function subject(): MorphTo
     {
         return $this->morphTo();
+    }
+
+    /**
+     * Calls made in [start, end).
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeCreatedBetween(Builder $query, CarbonInterface $start, CarbonInterface $end): void
+    {
+        $query->where($query->qualifyColumn('created_at'), '>=', $start)
+            ->where($query->qualifyColumn('created_at'), '<', $end);
     }
 }

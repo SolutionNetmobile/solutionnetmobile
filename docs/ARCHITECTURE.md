@@ -21,7 +21,7 @@ Navigateur ──► Laravel (routes/web.php)
 | `app/Models` | Modèles Eloquent ; `Concerns/` : vidage du cache public et URLs des médias. |
 | `app/Http/Controllers` | `HomeController`, `PrestationController`, `PageController`, `ContactController`, `SeoController`. |
 | `app/Http/Requests` | `StoreContactRequest` : validation, nettoyage et anti-spam du formulaire. |
-| `app/Services` | `SettingsService` (paramètres en cache), `PublicContentService` (contenus publics en cache), `ContactService` (enregistrement, notification, purge RGPD), `ContactExporter` (CSV), `DashboardStatistics`, `ImageOptimizer` (WebP, contrôle des SVG). `Ai/` : compte Netmobile (`AiSettingsService`), clients IA (`AiCustomerService` : réglages, jetons d’API, profil Anthropic du client), garde-fou budgétaire (`AiBudget`, `AiCost`), point d’appel unique (`AiAssistant` derrière l’interface `ClaudeGateway`, implémentée par `AnthropicClaudeGateway` avec le SDK officiel), fonctions IA du site (`AiWriter`). `Ai/Gateway/` : passerelle des clients (`AiIdempotency`, `GatewayError` et ses codes stables, interface `GatewayFeature` d’une fonction ; `Features/` : les cinq fonctions). `AiDataCleaner` : données envoyées à Claude (texte brut ; e-mails et téléphones toujours retirés, prix selon la fonction, nom de l’auteur d’un avis). |
+| `app/Services` | `SettingsService` (paramètres en cache), `PublicContentService` (contenus publics en cache), `ContactService` (enregistrement, notification, purge RGPD), `ContactExporter` (CSV), `DashboardStatistics`, `ImageOptimizer` (WebP, contrôle des SVG). `Ai/` : compte Netmobile (`AiSettingsService`), clients IA (`AiCustomerService` : réglages, jetons d’API, profil Anthropic du client), garde-fou budgétaire (`AiBudget`, `AiCost`), point d’appel unique (`AiAssistant` derrière l’interface `ClaudeGateway`, implémentée par `AnthropicClaudeGateway` avec le SDK officiel), fonctions IA du site (`AiWriter`). `Ai/Gateway/` : passerelle des clients (`AiIdempotency`, `GatewayError` et ses codes stables, interface `GatewayFeature` d’une fonction ; `Features/` : les cinq fonctions). `AiUsageReport` : consommation par mois (par client, par jour, par fonction), derniers refus et erreurs, export CSV pour la facturation. `AiDataCleaner` : données envoyées à Claude (texte brut ; e-mails et téléphones toujours retirés, prix selon la fonction, nom de l’auteur d’un avis). |
 | `app/Policies` | `ModulePolicy` traduit les droits Laravel (viewAny, create…) en permissions `module.action`. |
 | `app/Support` | `Permissions` (source unique des permissions par rôle), `Html` (nettoyage du texte riche). |
 | `app/Filament` | Ressources, pages de paramètres, widgets, champs réutilisables (`Support/Fields`). |
@@ -68,6 +68,7 @@ Chaque changement de statut d'un prospect crée automatiquement une entrée `sta
 | Paramètres › IA : clés API, taux, plafond global | ✓ | lecture | — |
 | Clients IA : création, plafond, fonctions, suspension, jeton | ✓ | lecture | — |
 | Clients IA : complément de charte, faits autorisés | ✓ | ✓ | — |
+| Suivi IA : consommation par mois, export CSV | ✓ | ✓ | — |
 | Boutons « Proposer avec l’IA » (`ai.use`) | ✓ | ✓ | ✓ |
 
 Les clients de la passerelle ne sont pas des utilisateurs du back-office : ils appellent `/api/v1/ia/…` avec leur jeton (en-tête `X-Netmobile-Token`, contrat : `docs/API-PASSERELLE-IA.md`).
