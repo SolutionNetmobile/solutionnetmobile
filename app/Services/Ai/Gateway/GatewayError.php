@@ -36,6 +36,7 @@ class GatewayError extends RuntimeException
         'not_connected' => 503,
         'global_cap_reached' => 503,
         'unavailable' => 503,
+        'internal_error' => 500,
     ];
 
     /**
@@ -48,6 +49,7 @@ class GatewayError extends RuntimeException
         'too_many_requests' => 30,
         'service_busy' => 30,
         'unavailable' => 60,
+        'internal_error' => 180,
     ];
 
     /**
@@ -56,6 +58,15 @@ class GatewayError extends RuntimeException
     final public function __construct(string $message, public readonly string $errorCode, public readonly array $details = [])
     {
         parent::__construct($message);
+    }
+
+    /**
+     * An unexpected failure: the idempotency key stays claimed (the request may
+     * have been billed) until it is stale, hence the delay before a retry.
+     */
+    public static function internal(): self
+    {
+        return new self('Erreur inattendue du service IA. Réessayez plus tard avec la même clé.', 'internal_error');
     }
 
     public function status(): int

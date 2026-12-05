@@ -15,8 +15,9 @@ class FakeGatewayFeature implements GatewayFeature
     {
         return [
             'text' => ['required', 'string', 'max:5000'],
-            'locales' => ['sometimes', 'array', 'max:5'],
-            'locales.*' => ['string', 'in:fr,en,de,es,it'],
+            // No cap on the number of languages here: the call point enforces it.
+            'locales' => ['sometimes', 'array'],
+            'locales.*' => ['string', 'in:fr,en,de,es,it,pt,nl'],
         ];
     }
 

@@ -8,7 +8,6 @@ use App\Models\AiCustomer;
 use App\Models\User;
 use App\Services\SettingsService;
 use Illuminate\Support\Facades\Log;
-use InvalidArgumentException;
 use LogicException;
 use Throwable;
 
@@ -72,6 +71,15 @@ class AiAssistant
             throw new LogicException('Le client interne passe par les boutons du back-office.');
         }
 
+        // Cheap checks before creating the profile (the guard checks again under its lock).
+        if (! $customer->is_active) {
+            throw AiRequestFailed::fromRefusalBeforeCall(AiBudgetExceeded::suspended());
+        }
+
+        if ($customer->modelFor($task->feature) === null) {
+            throw AiRequestFailed::fromRefusalBeforeCall(AiBudgetExceeded::featureNotGranted());
+        }
+
         try {
             $profileId = $this->customers->ensureUserProfile($customer);
         } catch (AiBudgetExceeded $exception) {
@@ -99,7 +107,7 @@ class AiAssistant
         $locales = $task->locales ?? config('ai.locales');
 
         if ($locales === [] || count($locales) > (int) config('ai.max_locales')) {
-            throw new InvalidArgumentException('Nombre de langues demandées hors limites.');
+            throw AiRequestFailed::tooManyLocales();
         }
 
         if (strlen($task->data) > $feature['max_input_bytes']) {

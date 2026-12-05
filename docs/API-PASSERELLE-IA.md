@@ -119,6 +119,7 @@ Idempotency-Key: 7f3c9b2e-4d1a-4c8e-9a51-0b6f2e8d1c47
 | 429 | `rate_limited`, `too_many_requests`, `service_busy` | non | Réessayer après `Retry-After`. |
 | 502 | `incomplete`, `unreadable` | **oui** | Réponse inutilisable : relancer avec une **nouvelle** clé (sera facturé de nouveau). |
 | 503 | `unavailable` | non (1) | Service IA momentanément indisponible : réessayer avec la même clé après `Retry-After`. |
+| 500 | `internal_error` | possible | Erreur inattendue : réessayer avec la **même** clé après `Retry-After` (180 s). Elle est alors traitée de nouveau et peut être facturée une seconde fois. |
 | 503 | `not_connected`, `global_cap_reached` | non | Côté Netmobile : prévenir Netmobile. |
 
 (1) Une tentative coupée en cours de route a pu être facturée par Anthropic ; elle est alors comptée dans le budget du client.

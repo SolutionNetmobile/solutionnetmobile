@@ -24,6 +24,7 @@ use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Mockery\MockInterface;
+use Tests\Support\FailingGatewayFeature;
 use Tests\Support\FakeGatewayFeature;
 use Tests\TestCase;
 
@@ -156,6 +157,48 @@ class AiGatewayApiTest extends TestCase
             ->assertJsonPath('error.code', 'suspended');
 
         $this->assertSame(0, AiCall::query()->count());
+    }
+
+    public function test_refused_customer_without_profile_triggers_no_call_to_anthropic(): void
+    {
+        [, $suspendedToken] = $this->customerWithToken(['is_active' => false]);
+        [, $otherToken] = $this->customerWithToken(['features' => ['review_reply' => 'claude-haiku-5-5']]);
+        $this->mock(ClaudeGateway::class, function (MockInterface $gateway): void {
+            $gateway->shouldNotReceive('createUserProfile');
+            $gateway->shouldNotReceive('send');
+        });
+
+        $this->callFeature($suspendedToken, ['text' => 'x'])->assertForbidden()->assertJsonPath('error.code', 'suspended');
+        $this->callFeature($otherToken, ['text' => 'x'])->assertForbidden()->assertJsonPath('error.code', 'feature_not_granted');
+    }
+
+    public function test_too_many_languages_are_refused_before_any_cost(): void
+    {
+        [, $token] = $this->customerWithToken(['anthropic_profile_id' => self::PROFILE_ID]);
+        $this->mock(ClaudeGateway::class)->shouldNotReceive('send');
+
+        $this->callFeature($token, ['text' => 'x', 'locales' => ['fr', 'en', 'de', 'es', 'it', 'pt']])
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'invalid_request');
+
+        $this->assertSame(0, AiCall::query()->count());
+        $this->assertSame(0, AiGatewayRequest::query()->count());
+    }
+
+    public function test_unexpected_error_keeps_the_contract_format_and_the_key_claimed(): void
+    {
+        config(['ai.features.site_text.handler' => FailingGatewayFeature::class]);
+        [, $token] = $this->customerWithToken(['anthropic_profile_id' => self::PROFILE_ID]);
+        $this->mock(ClaudeGateway::class)->shouldReceive('send')->once()->andReturn($this->answer('{"fr":{"text":"Bonjour"}}'));
+
+        $this->callFeature($token, ['text' => 'Plat'])
+            ->assertStatus(500)
+            ->assertHeader('Retry-After', '180')
+            ->assertExactJson(['error' => ['code' => 'internal_error', 'message' => 'Erreur inattendue du service IA. Réessayez plus tard avec la même clé.']]);
+
+        // Claude may have billed it: the same key is not processed again right away.
+        $this->callFeature($token, ['text' => 'Plat'])->assertStatus(409);
+        $this->assertSame(1, AiCall::query()->count());
     }
 
     public function test_feature_not_granted_and_unknown_feature(): void

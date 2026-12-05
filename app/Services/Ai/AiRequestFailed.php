@@ -34,6 +34,11 @@ class AiRequestFailed extends RuntimeException
         return new self('Le contenu à traiter est trop long pour l’IA. Raccourcissez-le puis relancez la demande.', 'input_too_long');
     }
 
+    public static function tooManyLocales(): self
+    {
+        return new self(sprintf('Une demande produit de 1 à %d langues.', (int) config('ai.max_locales')), 'invalid_request');
+    }
+
     public static function unavailable(): self
     {
         return new self('Le service IA est momentanément indisponible. Réessayez dans quelques minutes.', 'unavailable');

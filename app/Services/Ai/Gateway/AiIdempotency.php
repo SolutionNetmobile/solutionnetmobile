@@ -28,42 +28,47 @@ class AiIdempotency
      */
     public function claim(AiCustomer $customer, string $key, string $feature, string $requestHash): AiGatewayRequest
     {
+        // Insert first: the unique index settles two simultaneous first uses of a key
+        // (locking a row that does not exist yet could deadlock instead).
         try {
-            return DB::transaction(function () use ($customer, $key, $feature, $requestHash): AiGatewayRequest {
-                $existing = AiGatewayRequest::query()
-                    ->where('ai_customer_id', $customer->id)
-                    ->where('idempotency_key', $key)
-                    ->lockForUpdate()
-                    ->first();
-
-                if ($existing === null) {
-                    return AiGatewayRequest::query()->create([
-                        'ai_customer_id' => $customer->id,
-                        'idempotency_key' => $key,
-                        'feature' => $feature,
-                        'request_hash' => $requestHash,
-                    ]);
-                }
-
-                if ($existing->feature !== $feature || ! hash_equals($existing->request_hash, $requestHash)) {
-                    throw new GatewayError('Cette clé d’idempotence a déjà servi pour une autre demande. Utilisez une nouvelle clé.', 'idempotency_key_reused');
-                }
-
-                if ($existing->is_completed) {
-                    return $existing;
-                }
-
-                if ($existing->updated_at?->greaterThan(now()->subSeconds((int) config('ai.concurrency.stale_after_seconds')))) {
-                    throw new GatewayError('Cette demande est déjà en cours de traitement. Réessayez dans un instant avec la même clé.', 'request_in_progress');
-                }
-
-                $existing->touch();
-
-                return $existing;
-            });
+            return AiGatewayRequest::query()->create([
+                'ai_customer_id' => $customer->id,
+                'idempotency_key' => $key,
+                'feature' => $feature,
+                'request_hash' => $requestHash,
+            ]);
         } catch (UniqueConstraintViolationException) {
-            throw new GatewayError('Cette demande est déjà en cours de traitement. Réessayez dans un instant avec la même clé.', 'request_in_progress');
+            // The key is known: replay, refuse or take over below.
         }
+
+        return DB::transaction(function () use ($customer, $key, $feature, $requestHash): AiGatewayRequest {
+            $existing = AiGatewayRequest::query()
+                ->where('ai_customer_id', $customer->id)
+                ->where('idempotency_key', $key)
+                ->lockForUpdate()
+                ->first();
+
+            if ($existing === null) {
+                // Released meanwhile by a request that cost nothing.
+                throw new GatewayError('Cette demande est déjà en cours de traitement. Réessayez dans un instant avec la même clé.', 'request_in_progress');
+            }
+
+            if ($existing->feature !== $feature || ! hash_equals($existing->request_hash, $requestHash)) {
+                throw new GatewayError('Cette clé d’idempotence a déjà servi pour une autre demande. Utilisez une nouvelle clé.', 'idempotency_key_reused');
+            }
+
+            if ($existing->is_completed) {
+                return $existing;
+            }
+
+            if ($existing->updated_at?->greaterThan(now()->subSeconds((int) config('ai.concurrency.stale_after_seconds')))) {
+                throw new GatewayError('Cette demande est déjà en cours de traitement. Réessayez dans un instant avec la même clé.', 'request_in_progress');
+            }
+
+            $existing->touch();
+
+            return $existing;
+        });
     }
 
     /**
