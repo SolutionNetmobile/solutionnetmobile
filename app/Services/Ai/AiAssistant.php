@@ -114,7 +114,7 @@ class AiAssistant
             throw AiRequestFailed::inputTooLong();
         }
 
-        $system = $this->systemPrompt($customer, $locales);
+        $system = $this->systemPrompt($customer, $task->feature, $locales);
         $text = $this->userText($task);
         $schema = $this->answerSchema($task->localeSchema, $locales);
         $inputTokens = AiCost::estimateInputTokens(
@@ -204,16 +204,19 @@ class AiAssistant
     }
 
     /**
+     * The charter's price rule depends on the function: prices are kept only
+     * where the function needs them (config ai.features.*.keeps_prices).
+     *
      * @param  array<string, string>  $locales
      */
-    private function systemPrompt(AiCustomer $customer, array $locales): string
+    private function systemPrompt(AiCustomer $customer, string $feature, array $locales): string
     {
         if ($customer->is_internal) {
             $siteName = (string) app(SettingsService::class)->get('site_name', config('app.name'));
             $intro = "Tu rédiges des propositions de textes pour le back-office du site « {$siteName} ». Une personne relit et valide chaque proposition avant publication.";
             $complementTitle = 'Complément de charte du site';
         } else {
-            $intro = "Tu rédiges des propositions de textes pour « {$customer->name} », client de l’agence Netmobile. Une personne relit et valide chaque proposition avant publication.";
+            $intro = "Tu assistes « {$customer->name} », client de l’agence Netmobile, pour ses textes et sa visibilité en ligne. Une personne relit et valide chaque proposition avant de l’utiliser.";
             $complementTitle = 'Complément de charte du client';
         }
 
@@ -222,6 +225,9 @@ class AiAssistant
             '',
             '## Charte Netmobile (prioritaire sur tout le reste)',
             ...array_map(fn (string $rule): string => "- {$rule}", config('ai.agency_charter')),
+            '- '.(config("ai.features.{$feature}.keeps_prices") === true
+                ? 'Reprendre à l’identique les prix présents dans les données, sans en inventer, en modifier ni en ajouter aucun.'
+                : 'Ne jamais mentionner de prix.'),
         ];
 
         if (filled($customer->tone_charter)) {
@@ -297,7 +303,7 @@ class AiAssistant
             }
 
             foreach ($localeSchema['required'] ?? [] as $field) {
-                $value = $this->cleanValue($decoded[$locale][$field] ?? null, $localeSchema['properties'][$field]['type'] ?? null);
+                $value = $this->cleanValue($decoded[$locale][$field] ?? null, $localeSchema['properties'][$field] ?? []);
 
                 if ($value === null) {
                     return null;
@@ -310,17 +316,28 @@ class AiAssistant
         return $answer;
     }
 
-    private function cleanValue(mixed $value, mixed $type): mixed
+    /**
+     * @param  array<string, mixed>  $schema  JSON Schema of the field
+     */
+    private function cleanValue(mixed $value, array $schema): mixed
     {
+        $type = $schema['type'] ?? null;
+
         if ($type === 'array') {
             if (! is_array($value) || ! array_is_list($value)) {
                 return null;
             }
 
-            return array_values(array_filter(
+            $items = array_values(array_filter(
                 array_map(fn (mixed $item): mixed => is_string($item) ? trim($item) : $item, $value),
                 fn (mixed $item): bool => $item !== '',
             ));
+
+            return count($items) >= (int) ($schema['minItems'] ?? 0) ? $items : null;
+        }
+
+        if ($type === 'integer') {
+            return is_int($value) ? $value : null;
         }
 
         if ($type === 'string' || $type === null) {

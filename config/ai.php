@@ -1,5 +1,11 @@
 <?php
 
+use App\Services\Ai\Gateway\Features\ReviewReply;
+use App\Services\Ai\Gateway\Features\SeoGeoAnalysis;
+use App\Services\Ai\Gateway\Features\SiteText;
+use App\Services\Ai\Gateway\Features\SocialPost;
+use App\Services\Ai\Gateway\Features\Translation;
+
 /*
 |--------------------------------------------------------------------------
 | Claude API — prix et fonctions IA
@@ -39,6 +45,8 @@ return [
     | - max_tokens : plafond de sortie, réflexion comprise ;
     | - effort : profondeur de réflexion (low pour la rédaction courte) ;
     | - max_input_bytes : taille maximale du texte envoyé (HTML retiré) ;
+    | - keeps_prices : les prix des données sont transmis et repris tels quels
+    |   (sinon retirés et interdits) ; e-mails et téléphones toujours retirés ;
     | - handler (passerelle) : classe App\Services\Ai\Gateway\GatewayFeature ;
     |   tant qu'elle est absente, la fonction n'est pas proposée par l'API.
     */
@@ -65,41 +73,52 @@ return [
             'max_input_bytes' => 10000,
         ],
 
-        // Passerelle des clients : limites provisoires, ajustées avec chaque fonction.
+        // Passerelle des clients (contrat : docs/API-PASSERELLE-IA.md). La sortie est
+        // bornée pour tenir dans le délai de 60 s par tentative.
         'site_text' => [
             'scope' => 'gateway',
             'label' => 'Textes du site (plats, produits, services, pages)',
-            'max_tokens' => 3000,
+            'max_tokens' => 5000,
             'effort' => 'low',
-            'max_input_bytes' => 30000,
+            'max_input_bytes' => 16000,
+            'keeps_prices' => false,
+            'handler' => SiteText::class,
         ],
         'social_post' => [
             'scope' => 'gateway',
             'label' => 'Publications pour les réseaux sociaux',
-            'max_tokens' => 2000,
+            'max_tokens' => 4000,
             'effort' => 'low',
-            'max_input_bytes' => 20000,
+            'max_input_bytes' => 10000,
+            'keeps_prices' => true,
+            'handler' => SocialPost::class,
         ],
         'review_reply' => [
             'scope' => 'gateway',
             'label' => 'Réponses aux avis',
             'max_tokens' => 1500,
             'effort' => 'low',
-            'max_input_bytes' => 10000,
+            'max_input_bytes' => 8000,
+            'keeps_prices' => false,
+            'handler' => ReviewReply::class,
         ],
         'translation' => [
             'scope' => 'gateway',
             'label' => 'Traductions',
-            'max_tokens' => 12000,
+            'max_tokens' => 6000,
             'effort' => 'low',
-            'max_input_bytes' => 20000,
+            'max_input_bytes' => 6000,
+            'keeps_prices' => true,
+            'handler' => Translation::class,
         ],
         'seo_geo_analysis' => [
             'scope' => 'gateway',
             'label' => 'Analyse SEO/GEO',
-            'max_tokens' => 6000,
+            'max_tokens' => 5000,
             'effort' => 'medium',
-            'max_input_bytes' => 80000,
+            'max_input_bytes' => 60000,
+            'keeps_prices' => false,
+            'handler' => SeoGeoAnalysis::class,
         ],
     ],
 
@@ -117,6 +136,19 @@ return [
     'max_locales' => 5,
 
     /*
+    | Langues proposées par la passerelle (code ISO 639-1 => nom).
+    */
+    'gateway_locales' => [
+        'fr' => 'Français',
+        'en' => 'Anglais',
+        'es' => 'Espagnol',
+        'de' => 'Allemand',
+        'it' => 'Italien',
+        'nl' => 'Néerlandais',
+        'pt' => 'Portugais',
+    ],
+
+    /*
     | Passerelle : demandes par minute et par client, toutes fonctions confondues.
     */
     'gateway_requests_per_minute' => 30,
@@ -124,12 +156,13 @@ return [
     /*
     | Charte imposée par Netmobile, prioritaire sur le complément saisi dans
     | le back-office. Modifiable uniquement par l'agence (déploiement).
+    | La règle sur les prix est ajoutée selon la fonction (keeps_prices).
     */
     'agency_charter' => [
-        'Écrire en français correct, clair et sans faute, en vouvoyant le lecteur.',
+        'Écrire dans une langue correcte, claire et sans faute (en français sauf autre langue demandée), en vouvoyant le lecteur.',
         'Rester factuel : aucun superlatif gratuit, aucune promesse de résultat.',
         'N’utiliser que les faits fournis : ne jamais inventer de chiffre, de client, de référence, de certification ni de prix.',
-        'Ne jamais mentionner de prix ni de données personnelles.',
+        'Ne jamais mentionner de données personnelles (noms de particuliers, e-mails, téléphones, adresses).',
         'Respecter strictement les longueurs demandées.',
     ],
 

@@ -15,7 +15,10 @@ use Illuminate\Support\Facades\Storage;
  */
 class AiWriter
 {
-    public function __construct(private readonly AiAssistant $assistant) {}
+    public function __construct(
+        private readonly AiAssistant $assistant,
+        private readonly AiDataCleaner $cleaner,
+    ) {}
 
     /**
      * Balise title and meta description of a prestation or a page.
@@ -29,8 +32,8 @@ class AiWriter
         $record = $record->fresh() ?? $record;
 
         $data = $record instanceof Prestation
-            ? $this->fields(['Nom de la prestation' => $record->title, 'Description courte' => $record->excerpt, 'Description détaillée' => $record->content])
-            : $this->fields(['Titre de la page' => $record->title, 'Contenu' => $record->content]);
+            ? $this->cleaner->fields(['Nom de la prestation' => $record->title, 'Description courte' => $record->excerpt, 'Description détaillée' => $record->content])
+            : $this->cleaner->fields(['Titre de la page' => $record->title, 'Contenu' => $record->content]);
 
         $answer = $this->assistant->run($user, new AiTask(
             feature: 'seo',
@@ -55,7 +58,7 @@ class AiWriter
         $answer = $this->assistant->run($user, new AiTask(
             feature: 'excerpt',
             instructions: 'Rédige la description courte de cette prestation, affichée sur sa carte en page d’accueil : deux phrases, 250 caractères au plus.',
-            data: $this->fields(['Nom de la prestation' => $prestation->title, 'Description détaillée' => $prestation->content, 'Description courte actuelle' => $prestation->excerpt]),
+            data: $this->cleaner->fields(['Nom de la prestation' => $prestation->title, 'Description détaillée' => $prestation->content, 'Description courte actuelle' => $prestation->excerpt]),
             localeSchema: $this->textSchema(['excerpt']),
             subject: $prestation,
         ));
@@ -94,40 +97,13 @@ class AiWriter
             instructions: $record instanceof Client
                 ? 'Rédige le texte alternatif de ce logo : « Logo de » suivi du nom, puis ce que le logo montre d’utile s’il y a lieu, 125 caractères au plus.'
                 : 'Rédige le texte alternatif de l’image fournie pour une personne qui ne la voit pas : ce qu’elle montre d’utile dans ce contexte, 125 caractères au plus, sans commencer par « Image de ».',
-            data: $this->fields($context),
+            data: $this->cleaner->fields($context),
             localeSchema: $this->textSchema(['alt']),
             images: [$image],
             subject: $record,
         ));
 
         return $this->defaultLocale($answer)['alt'];
-    }
-
-    /**
-     * Labelled plain-text fields, without HTML, amounts nor contact details.
-     *
-     * @param  array<string, string|null>  $fields
-     */
-    private function fields(array $fields): string
-    {
-        return collect($fields)
-            ->map(fn (?string $value): string => $this->clean($value))
-            ->filter(fn (string $value): bool => $value !== '')
-            ->map(fn (string $value, string $label): string => "{$label} :\n{$value}")
-            ->implode("\n\n");
-    }
-
-    private function clean(?string $value): string
-    {
-        $text = html_entity_decode(strip_tags(str_replace(['</p>', '<br>', '<br/>', '<br />', '</li>', '</h2>', '</h3>'], "\n", (string) $value)), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-
-        $text = (string) preg_replace([
-            '/[\w.+-]+@[\w-]+(\.[\w-]+)+/u',
-            '/(?:\+33\s?|0)[1-9](?:[\s.-]?\d{2}){4}/u',
-            '/\d[\d\s.,\x{202F}\x{A0}]*\s?(?:€|euros?|EUR|\$|HT|TTC)(?![\p{L}])/iu',
-        ], ['[e-mail retiré]', '[téléphone retiré]', '[montant retiré]'], $text);
-
-        return trim((string) preg_replace(["/[ \t]+/", "/\n{3,}/"], [' ', "\n\n"], $text));
     }
 
     /**

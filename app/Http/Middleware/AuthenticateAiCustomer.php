@@ -7,6 +7,7 @@ use App\Services\Ai\Gateway\GatewayError;
 use Closure;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -19,14 +20,28 @@ class AuthenticateAiCustomer implements AuthenticatesRequests
 {
     public const string HEADER = 'X-Netmobile-Token';
 
+    /**
+     * Failed authentications allowed per minute and per IP address.
+     */
+    public const int MAX_FAILURES_PER_MINUTE = 20;
+
     public function __construct(private readonly AiCustomerService $customers) {}
 
     public function handle(Request $request, Closure $next): Response
     {
+        $failuresKey = 'ai-gateway-auth:'.$request->ip();
+
+        if (RateLimiter::tooManyAttempts($failuresKey, self::MAX_FAILURES_PER_MINUTE)) {
+            return (new GatewayError('Trop de demandes en peu de temps. Réessayez dans un instant.', 'rate_limited'))
+                ->toResponse(RateLimiter::availableIn($failuresKey));
+        }
+
         $token = (string) $request->header(self::HEADER, '');
         $customer = $token === '' ? null : $this->customers->findByToken($token);
 
         if ($customer === null) {
+            RateLimiter::hit($failuresKey, 60);
+
             return (new GatewayError('Jeton d’API absent ou invalide.', 'unauthenticated'))->toResponse();
         }
 

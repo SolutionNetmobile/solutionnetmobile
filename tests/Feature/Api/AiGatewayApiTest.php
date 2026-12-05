@@ -4,6 +4,7 @@ namespace Tests\Feature\Api;
 
 use App\Enums\AiCallStatus;
 use App\Enums\Role;
+use App\Http\Middleware\AuthenticateAiCustomer;
 use App\Models\AiCall;
 use App\Models\AiConnection;
 use App\Models\AiCustomer;
@@ -147,6 +148,23 @@ class AiGatewayApiTest extends TestCase
         $this->callFeature($token, ['text' => 'x'])->assertUnauthorized();
     }
 
+    public function test_repeated_invalid_tokens_are_slowed_down_per_address(): void
+    {
+        [, $token] = $this->customerWithToken(['anthropic_profile_id' => self::PROFILE_ID]);
+
+        for ($attempt = 1; $attempt <= AuthenticateAiCustomer::MAX_FAILURES_PER_MINUTE; $attempt++) {
+            $this->getJson('/api/v1/ia/compte', ['X-Netmobile-Token' => 'nmia_'.str_repeat('z', 48)])->assertUnauthorized();
+        }
+
+        $this->getJson('/api/v1/ia/compte', ['X-Netmobile-Token' => $token])
+            ->assertStatus(429)
+            ->assertHeader('Retry-After')
+            ->assertJsonPath('error.code', 'rate_limited');
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9'])
+            ->getJson('/api/v1/ia/compte', ['X-Netmobile-Token' => $token])
+            ->assertOk();
+    }
+
     public function test_suspended_customer_is_refused_without_billing(): void
     {
         [, $token] = $this->customerWithToken(['is_active' => false, 'anthropic_profile_id' => self::PROFILE_ID]);
@@ -210,7 +228,9 @@ class AiGatewayApiTest extends TestCase
             ->assertForbidden()
             ->assertJsonPath('error.code', 'feature_not_granted');
 
-        // An agency-site function, a gateway function not available yet, and an unknown one.
+        // An agency-site function, a gateway function not available, and an unknown one.
+        config(['ai.features.translation.handler' => null]);
+
         foreach (['seo', 'translation', 'inconnue'] as $feature) {
             $this->postJson("/api/v1/ia/{$feature}", ['text' => 'x'], $this->headers($token))
                 ->assertNotFound()
@@ -368,6 +388,7 @@ class AiGatewayApiTest extends TestCase
             'monthly_cap_eur' => 10,
             'features' => ['site_text' => 'claude-haiku-5-5', 'translation' => 'claude-haiku-5-5'],
         ]);
+        config(['ai.features.translation.handler' => null]);
         AiCall::factory()->forCustomer($customer)->costing(2.5)->create();
 
         $this->getJson('/api/v1/ia/compte', $this->headers($token))

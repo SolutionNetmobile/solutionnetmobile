@@ -2,9 +2,7 @@
 
 Ce document s'adresse à l'équipe qui développe l'application des clients Netmobile (restaurants et autres). L'application n'appelle jamais l'API d'Anthropic directement : elle passe par cette passerelle, qui détient les clés, applique la charte Netmobile, contrôle les droits et les plafonds de chaque client, puis facture chaque demande à son client.
 
-> **État : version 1, partiellement disponible.**
-> L'authentification, l'idempotence, les erreurs et `GET /compte` sont stables.
-> Les fonctions IA elles-mêmes (§ 7) arrivent avec l'étape 4 : leurs champs ne sont **pas encore figés**. Tant qu'une fonction n'est pas livrée, son adresse répond `404 unknown_feature` et elle n'apparaît pas dans `GET /compte`. Ne développez rien contre les corps de demande du § 7 avant leur publication.
+> **État : version 1, complète.** Toute évolution incompatible passera par une nouvelle version (`/api/v2/…`).
 
 ## 1. Adresses
 
@@ -68,7 +66,8 @@ Idempotency-Key: 7f3c9b2e-4d1a-4c8e-9a51-0b6f2e8d1c47
 | Demandes IA simultanées, tous clients | 6 | `429 service_busy` |
 | Plafond mensuel du client (en euros, fixé par Netmobile) | selon la formule | `402 budget_exceeded` |
 | Plafond mensuel global de Netmobile | — | `503 global_cap_reached` |
-| Langues par demande | 5 | `422 invalid_request` |
+| Langues par demande | 5 (3 pour `social_post` et `translation`, 1 pour `review_reply` et `seo_geo_analysis`) | `422 invalid_request` |
+| Tentatives avec un jeton invalide, par adresse IP | 20 par minute | `429 rate_limited` |
 
 - Le mois budgétaire est le mois calendaire de Paris.
 - Avant chaque demande, la passerelle réserve son **coût maximal** : une demande peut donc être refusée alors qu'il reste un peu de budget. Le coût réel, plus faible, est retenu dès la réponse.
@@ -126,7 +125,7 @@ Idempotency-Key: 7f3c9b2e-4d1a-4c8e-9a51-0b6f2e8d1c47
 
 ## 7. Fonctions
 
-### `GET /compte` — disponible
+### `GET /compte` — état du client
 
 État du client authentifié, à appeler par exemple pour afficher les fonctions disponibles et le budget restant.
 
@@ -143,19 +142,117 @@ Idempotency-Key: 7f3c9b2e-4d1a-4c8e-9a51-0b6f2e8d1c47
 }
 ```
 
-`features` ne contient que les fonctions incluses dans la formule **et** déjà livrées.
+`features` contient les fonctions incluses dans la formule du client.
 
-### `POST /{fonction}` — à venir (étape 4)
+### Règles communes aux fonctions `POST`
 
-| `fonction` | Libellé | Données conservées dans la demande envoyée à Claude |
-|---|---|---|
-| `site_text` | Textes du site (plats, produits, services, pages) | à préciser |
-| `social_post` | Publications pour les réseaux sociaux | prix conservés ; e-mails et téléphones retirés |
-| `review_reply` | Réponses aux avis | nom de l'auteur de l'avis retiré ; e-mails et téléphones retirés |
-| `translation` | Traductions | prix conservés ; e-mails et téléphones retirés |
-| `seo_geo_analysis` | Analyse SEO/GEO | à préciser |
+- Chaque fonction doit être incluse dans la formule du client (`GET /compte` liste celles qui le sont), sinon `403 feature_not_granted`.
+- **Langues** : `locales` (ou `target_locales` pour la traduction) est une liste de codes parmi `fr`, `en`, `es`, `de`, `it`, `nl`, `pt`, sans doublon ; `["fr"]` par défaut. La réponse contient une entrée par langue demandée, dans le même ordre.
+- **Données retirées avant l'envoi à Claude** : e-mails et numéros de téléphone toujours (remplacés par `[e-mail retiré]`, `[téléphone retiré]`) ; montants sauf pour `social_post` et `translation` (`[montant retiré]`) ; nom de l'auteur pour `review_reply` (`[nom retiré]`). Le HTML est réduit à du texte brut.
+- Textes de réponse en texte brut, sans HTML ni Markdown. Champs inconnus ignorés.
+- Un contenu trop long après nettoyage : `422 input_too_long`.
 
-Les corps de demande et de réponse de chaque fonction seront publiés ici à leur livraison.
+### `POST /site_text` — textes du site
+
+Rédige ou réécrit le texte d'un élément du site (plat, produit, service, page…). Prix retirés.
+
+| Champ | Type | Obligatoire | Description |
+|---|---|---|---|
+| `kind` | texte | oui | `dish` (plat ou boisson), `product`, `service`, `page`, `about` (présentation de l'établissement), `event`, `other` |
+| `name` | texte ≤ 150 | non | Nom de l'élément |
+| `notes` | texte ≤ 4 000 | oui sans `current_text` | Éléments à exploiter (ingrédients, points forts…) |
+| `current_text` | texte ≤ 10 000 | non | Texte actuel à améliorer |
+| `length` | texte | non | `short` (≤ 300 caractères), `medium` (400–900, par défaut), `long` (1 200–2 500) |
+| `locales` | liste ≤ 5 | non | Langues voulues |
+
+```json
+{ "data": { "texts": { "fr": { "title": "Tarte Tatin maison", "text": "…" } } }, "meta": { … } }
+```
+
+### `POST /social_post` — publications pour les réseaux sociaux
+
+Prix conservés tels quels ; aucun prix, date ou offre n'est inventé.
+
+| Champ | Type | Obligatoire | Description |
+|---|---|---|---|
+| `platform` | texte | oui | `facebook`, `instagram`, `linkedin`, `google_business` |
+| `subject` | texte ≤ 2 000 | oui | Ce qu'il faut annoncer |
+| `details` | texte ≤ 5 000 | non | Informations complémentaires (menu, dates, horaires, prix) |
+| `variants` | entier 1–3 | non | Nombre de propositions (1 par défaut) |
+| `hashtags` | booléen | non | Hashtags en fin de publication (`true` par défaut ; jamais pour `google_business`) |
+| `locales` | liste ≤ 3 | non | Langues voulues |
+
+```json
+{ "data": { "posts": { "fr": ["Première proposition… #menu", "Deuxième…"] } }, "meta": { … } }
+```
+
+### `POST /review_reply` — réponses aux avis
+
+Le nom de l'auteur n'est jamais transmis à Claude : envoyez-le dans `author_name` pour qu'il soit aussi effacé du texte de l'avis. La réponse ne nomme personne. Prix retirés.
+
+| Champ | Type | Obligatoire | Description |
+|---|---|---|---|
+| `review` | texte ≤ 5 000 | oui | Texte de l'avis |
+| `rating` | entier 1–5 | non | Note donnée |
+| `author_name` | texte ≤ 100 | non | Nom affiché de l'auteur (sert uniquement à l'effacer) |
+| `platform` | texte | non | `google`, `tripadvisor`, `facebook`, `thefork`, `other` |
+| `signature` | texte ≤ 100 | non | Signature de fin, par exemple « L'équipe du Lavoir » |
+| `locales` | liste de 1 | non | Langue de la réponse (`["fr"]` par défaut) |
+
+```json
+{ "data": { "reply": "Merci pour votre visite…" }, "meta": { … } }
+```
+
+### `POST /translation` — traductions
+
+Traduction fidèle : rien n'est résumé ni ajouté ; mise en forme, noms propres et prix conservés. Les marqueurs `[téléphone retiré]`, `[e-mail retiré]` restent à leur place dans la traduction : réinsérez-y vos coordonnées.
+
+| Champ | Type | Obligatoire | Description |
+|---|---|---|---|
+| `text` | texte ≤ 5 000 | oui | Texte à traduire ; découpez les textes plus longs |
+| `target_locales` | liste de 1 à 3 | oui | Langues cibles |
+| `source_locale` | texte | non | Langue d'origine si elle est connue |
+| `context` | texte ≤ 300 | non | Contexte utile au vocabulaire (« carte d'un restaurant ») |
+
+```json
+{ "data": { "translations": { "en": "…", "de": "…" } }, "meta": { … } }
+```
+
+### `POST /seo_geo_analysis` — analyse SEO/GEO
+
+Analyse **une page** pour les moteurs de recherche (SEO) et pour les moteurs de réponse génératifs (GEO), à partir du contenu que votre application envoie : la passerelle ne consulte pas le site. Prix retirés.
+
+| Champ | Type | Obligatoire | Description |
+|---|---|---|---|
+| `content` | texte ≤ 40 000 | oui | Texte de la page (HTML accepté, réduit à du texte) |
+| `url` | texte ≤ 500 | non | Adresse de la page (non visitée) |
+| `title` | texte ≤ 300 | non | Balise title actuelle |
+| `meta_description` | texte ≤ 500 | non | Meta description actuelle |
+| `headings` | liste ≤ 60 | non | Titres de la page (H1, H2…) |
+| `business` | objet | non | `name`, `activity`, `city` (≤ 150 caractères chacun) |
+| `target_queries` | liste ≤ 10 | non | Recherches visées |
+| `locales` | liste de 1 | non | Langue du rapport (`["fr"]` par défaut) |
+
+```json
+{
+  "data": {
+    "analysis": {
+      "summary": "…",
+      "seo_score": 72,
+      "geo_score": 58,
+      "strengths": ["…"],
+      "recommendations": [
+        { "priority": "high", "area": "geo", "title": "Horaires absents", "detail": "…" }
+      ],
+      "suggested_title": "…",
+      "suggested_meta_description": "…"
+    }
+  },
+  "meta": { … }
+}
+```
+
+Notes de 0 à 100 ; `priority` vaut `high`, `medium` ou `low` ; `area` vaut `seo` ou `geo` ; `strengths` peut être vide.
 
 ## 8. Données et confidentialité
 
@@ -179,4 +276,5 @@ curl https://recette.solution-netmobile.fr/api/v1/ia/compte \
 
 | Version | Date | Changements |
 |---|---|---|
-| v1 (partielle) | 2026-12-05 | Authentification, idempotence, limites, erreurs, `GET /compte`. Fonctions IA à venir. |
+| v1 (partielle) | 2026-12-05 | Authentification, idempotence, limites, erreurs, `GET /compte`. |
+| v1 | 2026-12-05 | Les cinq fonctions : `site_text`, `social_post`, `review_reply`, `translation`, `seo_geo_analysis`. |
