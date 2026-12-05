@@ -10,6 +10,7 @@ use App\Models\Prestation;
 use App\Models\User;
 use App\Services\Ai\AiBudget;
 use App\Services\Ai\AiBudgetExceeded;
+use App\Services\Ai\AiConcurrencyLimitReached;
 use App\Services\Ai\TokenUsage;
 use Database\Factories\AiCustomerFactory;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -196,6 +197,75 @@ class AiBudgetTest extends TestCase
 
         $this->assertSame(0.5, $spent[$customer->id]);
         $this->assertSame(0.1, $spent[AiCustomer::internal()->id]);
+    }
+
+    public function test_customer_cannot_exceed_its_calls_in_progress(): void
+    {
+        AiConnection::factory()->create();
+        config(['ai.concurrency.per_customer' => 2, 'ai.concurrency.global' => 10]);
+        $customer = AiCustomer::factory()->create();
+        $other = AiCustomer::factory()->create();
+        $budget = app(AiBudget::class);
+
+        $budget->reserve($customer, null, 'site_text', null, 10, 10, attempts: 1);
+        $budget->reserve($customer, null, 'site_text', null, 10, 10, attempts: 1);
+
+        try {
+            $budget->reserve($customer, null, 'site_text', null, 10, 10, attempts: 1);
+            $this->fail('A third call in progress should have been refused.');
+        } catch (AiConcurrencyLimitReached $exception) {
+            $this->assertSame('Trop de demandes IA sont déjà en cours pour ce compte. Réessayez dans un instant.', $exception->getMessage());
+        }
+
+        $this->assertSame(AiCallStatus::Pending, $budget->reserve($other, null, 'site_text', null, 10, 10, attempts: 1)->status);
+        $this->assertSame(3, AiCall::query()->count());
+    }
+
+    public function test_settled_calls_free_their_place(): void
+    {
+        AiConnection::factory()->create();
+        config(['ai.concurrency.per_customer' => 1]);
+        $customer = AiCustomer::factory()->create();
+        $budget = app(AiBudget::class);
+
+        $budget->settle($budget->reserve($customer, null, 'site_text', null, 10, 10, attempts: 1), AiCallStatus::Succeeded, new TokenUsage(10, 10));
+        $budget->release($budget->reserve($customer, null, 'site_text', null, 10, 10, attempts: 1), 'overloaded_error');
+
+        $this->assertSame(AiCallStatus::Pending, $budget->reserve($customer, null, 'site_text', null, 10, 10, attempts: 1)->status);
+    }
+
+    public function test_calls_in_progress_are_limited_overall(): void
+    {
+        AiConnection::factory()->create();
+        config(['ai.concurrency.per_customer' => 5, 'ai.concurrency.global' => 2]);
+        $budget = app(AiBudget::class);
+        $budget->reserve(AiCustomer::factory()->create(), null, 'site_text', null, 10, 10, attempts: 1);
+        $budget->reserve(AiCustomerFactory::readyInternal(), null, 'seo', null, 10, 10, attempts: 1);
+
+        $this->expectExceptionMessage('Le service IA est très sollicité. Réessayez dans un instant.');
+
+        $budget->reserve(AiCustomer::factory()->create(), null, 'site_text', null, 10, 10, attempts: 1);
+    }
+
+    public function test_call_left_pending_by_a_dead_process_frees_its_place_but_keeps_its_cost(): void
+    {
+        AiConnection::factory()->create();
+        config(['ai.concurrency.per_customer' => 1, 'ai.concurrency.stale_after_seconds' => 180]);
+        $customer = AiCustomer::factory()->cap(1.0)->create();
+        $budget = app(AiBudget::class);
+
+        $this->travelTo('2026-12-10 10:00:00');
+        AiCall::factory()->forCustomer($customer)->pending()->costing(0.40)->create();
+
+        $this->travelTo('2026-12-10 10:02:00');
+        $this->assertSame(1, $budget->callsInProgress($customer));
+
+        $this->travelTo('2026-12-10 10:03:01');
+        $this->assertSame(0, $budget->callsInProgress($customer));
+        $call = $budget->reserve($customer, null, 'site_text', null, 10, 10, attempts: 1);
+
+        $this->assertSame(AiCallStatus::Pending, $call->status);
+        $this->assertGreaterThan(0.40, $budget->spentThisMonthEur($customer));
     }
 
     public function test_settled_call_cannot_be_modified_or_deleted(): void

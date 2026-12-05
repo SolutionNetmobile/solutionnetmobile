@@ -135,4 +135,17 @@ return [
 
     'max_retries' => 1,
 
+    /*
+    | Demandes simultanées (statut « en cours ») : chacune occupe un processus
+    | PHP-FPM jusqu'à ~2 minutes (2 essais de 60 s). Le pool de production
+    | en compte 12 : la limite globale en laisse la moitié au reste du site.
+    | Une demande « en cours » depuis plus de stale_after_seconds (processus
+    | mort) n'est plus comptée ici, mais garde son coût maximal au budget.
+    */
+    'concurrency' => [
+        'per_customer' => 2,
+        'global' => 6,
+        'stale_after_seconds' => 180,
+    ],
+
 ];

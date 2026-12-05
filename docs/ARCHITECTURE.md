@@ -28,7 +28,7 @@ Navigateur ──► Laravel (routes/web.php)
 | `resources/views/components` | Composants Blade : `layouts/app`, `site/header`, `site/footer`, `site/logo`, `site/icon`, `button`, `section-heading`, `prestation-card`, `client-logo`, `cta`, `contact-form`, `form/field`, `hero-illustration`. |
 | `resources/views/pages` | Accueil, détail d'une prestation, page de contenu. |
 | `config/site.php` | Couleurs de marque, valeurs par défaut des paramètres, icônes disponibles. |
-| `config/ai.php` | Grille de prix Claude (date du relevé), fonctions IA (`scope` site ou passerelle, `max_tokens`, effort, taille d’entrée), langues, charte Netmobile, délai et nouvelles tentatives. |
+| `config/ai.php` | Grille de prix Claude (date du relevé), fonctions IA (`scope` site ou passerelle, `max_tokens`, effort, taille d’entrée), langues, charte Netmobile, délai et nouvelles tentatives, demandes simultanées autorisées (par client et au total). |
 
 Les couleurs du site public sont définies une seule fois dans `resources/css/app.css` (`@theme`).
 Le panel Filament lit `config/site.php`.

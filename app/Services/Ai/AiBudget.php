@@ -16,7 +16,8 @@ use Illuminate\Support\Facades\DB;
  *
  * The maximum cost of a call is reserved (a "pending" registry row) under a
  * single row lock on the Netmobile account, so that concurrent calls cannot
- * overrun the customer's cap nor the global cap. The real cost replaces the
+ * overrun the customer's cap nor the global cap, nor the number of calls in
+ * progress (each holds a PHP worker for up to two minutes). The real cost replaces the
  * reservation once the API has answered; a row left pending keeps counting
  * for its maximum.
  */
@@ -58,6 +59,14 @@ class AiBudget
 
             if ($maximumEur > (float) $account->monthly_cap_eur - $this->spentThisMonthEur()) {
                 throw AiBudgetExceeded::globalCapReached();
+            }
+
+            if ($this->callsInProgress($customer) >= (int) config('ai.concurrency.per_customer')) {
+                throw AiConcurrencyLimitReached::forCustomer();
+            }
+
+            if ($this->callsInProgress() >= (int) config('ai.concurrency.global')) {
+                throw AiConcurrencyLimitReached::overall();
             }
 
             return AiCall::query()->create([
@@ -121,6 +130,20 @@ class AiBudget
             ->where('created_at', '>=', $start)
             ->where('created_at', '<', $end)
             ->sum('cost_eur'), 6);
+    }
+
+    /**
+     * Calls in progress, for one customer or overall. A call pending for longer
+     * than any request can last belongs to a dead process: it no longer holds
+     * a worker (its reservation still counts in the budget).
+     */
+    public function callsInProgress(?AiCustomer $customer = null): int
+    {
+        return AiCall::query()
+            ->where('status', AiCallStatus::Pending)
+            ->where('created_at', '>', now()->subSeconds((int) config('ai.concurrency.stale_after_seconds')))
+            ->when($customer !== null, fn ($query) => $query->where('ai_customer_id', $customer->id))
+            ->count();
     }
 
     /**
