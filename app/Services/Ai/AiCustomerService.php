@@ -6,6 +6,7 @@ use App\Enums\AiConnectionChange;
 use App\Models\AiConnectionLog;
 use App\Models\AiCustomer;
 use App\Models\User;
+use App\Services\Ai\Gateway\SourceGuard;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -29,7 +30,7 @@ class AiCustomerService
      *
      * @var list<string>
      */
-    private const array AGENCY_FIELDS = ['name', 'business_type', 'monthly_cap_eur', 'alert_threshold', 'features'];
+    private const array AGENCY_FIELDS = ['name', 'business_type', 'monthly_cap_eur', 'alert_threshold', 'features', 'allowed_sources'];
 
     /**
      * @var list<string>
@@ -42,7 +43,7 @@ class AiCustomerService
     ) {}
 
     /**
-     * @param  array{name: string, business_type: string, monthly_cap_eur: float|int|string, alert_threshold: float|int|string, features?: array<string, string|null>|null, tone_charter?: string|null, allowed_facts?: string|null}  $attributes
+     * @param  array{name: string, business_type: string, monthly_cap_eur: float|int|string, alert_threshold: float|int|string, features?: array<string, string|null>|null, allowed_sources?: list<string>|null, tone_charter?: string|null, allowed_facts?: string|null}  $attributes
      *
      * @throws AuthorizationException
      */
@@ -254,6 +255,7 @@ class AiCustomerService
                 'monthly_cap_eur' => (float) $value,
                 'alert_threshold' => (float) $value,
                 'features' => $this->cleanFeatures($customer, is_array($value) ? $value : []),
+                'allowed_sources' => self::cleanSources(is_array($value) ? $value : []),
                 default => filled($value) ? trim((string) $value) : null,
             };
         }
@@ -309,6 +311,34 @@ class AiCustomerService
     }
 
     /**
+     * IP addresses, ranges and domains allowed to use the token, lower case,
+     * without duplicates; null when there is none (no restriction).
+     *
+     * @param  array<int, mixed>  $sources
+     * @return list<string>|null
+     */
+    private static function cleanSources(array $sources): ?array
+    {
+        $clean = collect($sources)
+            ->map(fn (mixed $source): string => mb_strtolower(trim((string) $source)))
+            ->filter(fn (string $source): bool => $source !== '')
+            ->unique()
+            ->values();
+
+        foreach ($clean as $source) {
+            if (! SourceGuard::isValid($source)) {
+                throw new InvalidArgumentException("Adresse IP ou domaine invalide : {$source}.");
+            }
+        }
+
+        if ($clean->count() > SourceGuard::MAX_SOURCES) {
+            throw new InvalidArgumentException('Au plus '.SourceGuard::MAX_SOURCES.' adresses IP ou domaines autorisés.');
+        }
+
+        return $clean->isEmpty() ? null : $clean->all();
+    }
+
+    /**
      * @param  array<string, string>|null  $features
      * @param  array<string, string>|null  $original
      */
@@ -333,6 +363,7 @@ class AiCustomerService
             'monthly_cap_eur' => (float) $customer->monthly_cap_eur,
             'alert_threshold' => (float) $customer->alert_threshold,
             'features' => $customer->features ?? [],
+            'allowed_sources' => $customer->allowed_sources ?? [],
             'tone_charter' => $customer->tone_charter,
             'allowed_facts' => $customer->allowed_facts,
         ];

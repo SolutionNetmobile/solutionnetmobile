@@ -17,7 +17,7 @@ use LogicException;
  * is the internal customer; the others use the gateway.
  * Managed through App\Services\Ai\AiCustomerService.
  */
-#[Fillable(['name', 'business_type', 'is_active', 'monthly_cap_eur', 'alert_threshold', 'features', 'tone_charter', 'allowed_facts'])]
+#[Fillable(['name', 'business_type', 'is_active', 'monthly_cap_eur', 'alert_threshold', 'features', 'tone_charter', 'allowed_facts', 'allowed_sources'])]
 #[Hidden(['api_token_hash'])]
 class AiCustomer extends Model
 {
@@ -42,6 +42,7 @@ class AiCustomer extends Model
             'monthly_cap_eur' => 'decimal:2',
             'alert_threshold' => 'decimal:2',
             'features' => 'array',
+            'allowed_sources' => 'array',
             'api_token_issued_at' => 'immutable_datetime',
         ];
     }

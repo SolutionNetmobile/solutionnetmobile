@@ -21,6 +21,7 @@ class GatewayError extends RuntimeException
         'unauthenticated' => 401,
         'budget_exceeded' => 402,
         'suspended' => 403,
+        'source_not_allowed' => 403,
         'feature_not_granted' => 403,
         'unknown_feature' => 404,
         'request_in_progress' => 409,

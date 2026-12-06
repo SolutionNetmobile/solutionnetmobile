@@ -27,6 +27,7 @@ X-Netmobile-Token: nmia_…  (53 caractères)
 - Il est affiché une seule fois à sa création. Netmobile n'en garde qu'une empreinte et ne peut pas le relire : conservez-le côté serveur de votre application, chiffré, jamais dans le navigateur ni dans une application mobile, jamais dans vos journaux.
 - Renouvellement : Netmobile émet un nouveau jeton, l'ancien cesse **immédiatement** de fonctionner. Révocation : plus aucun jeton.
 - Jeton absent, inconnu ou révoqué : `401 unauthenticated`.
+- **Adresses d'origine** : Netmobile peut limiter un jeton à certaines adresses IP, plages (`51.159.29.0/24`) ou domaines (les adresses actuelles du domaine sont alors autorisées). Un jeton utilisé depuis une autre adresse reçoit `403 source_not_allowed`. Communiquez à Netmobile l'adresse IP **sortante** du serveur qui appelle la passerelle, et prévenez avant d'en changer.
 
 Un jeton identifie **un client** : sa formule (fonctions et modèles inclus), son plafond mensuel et sa charte. Si votre application sert plusieurs restaurants, chacun a son propre jeton.
 
@@ -108,6 +109,7 @@ Idempotency-Key: 7f3c9b2e-4d1a-4c8e-9a51-0b6f2e8d1c47
 | 401 | `unauthenticated` | non | Vérifier le jeton ; il a pu être renouvelé ou révoqué. |
 | 402 | `budget_exceeded` | non | Plafond mensuel du client atteint : attendre le mois suivant ou contacter Netmobile. |
 | 403 | `suspended` | non | Accès suspendu par Netmobile. |
+| 403 | `source_not_allowed` | non | Le jeton est utilisé depuis une adresse non autorisée : appeler depuis le serveur déclaré à Netmobile. |
 | 403 | `feature_not_granted` | non | Fonction absente de la formule du client. |
 | 404 | `unknown_feature` | non | Fonction inexistante ou pas encore disponible. |
 | 409 | `request_in_progress` | non | Réessayer après `Retry-After`, avec la même clé. |
@@ -296,3 +298,4 @@ curl https://recette.solution-netmobile.fr/api/v1/ia/compte \
 | v1 (partielle) | 2026-12-05 | Authentification, idempotence, limites, erreurs, `GET /compte`. |
 | v1 | 2026-12-05 | Les cinq fonctions : `site_text`, `social_post`, `review_reply`, `translation`, `seo_geo_analysis`. |
 | v1.1 | 2026-12-06 | Types de client : `business_type` dans `GET /compte` ; `kind` (`site_text`) et `platform` (`review_reply`) dépendent du type. Contrat inchangé pour les restaurants. |
+| v1.2 | 2026-12-06 | Adresses d'origine autorisées par jeton (`403 source_not_allowed`). |

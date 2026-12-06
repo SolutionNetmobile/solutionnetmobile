@@ -259,6 +259,7 @@ class AiCustomerResourceTest extends TestCase
             ->fillForm(['allowed_facts' => 'Ouvert depuis 1998'])
             ->set('data.monthly_cap_eur', 900)
             ->set('data.features', ['site_text' => 'claude-opus-5-5', 'translation' => 'claude-opus-5-5'])
+            ->set('data.allowed_sources', ['0.0.0.0/0'])
             ->call('save')
             ->assertHasNoFormErrors();
 
@@ -266,6 +267,58 @@ class AiCustomerResourceTest extends TestCase
         $this->assertSame('Ouvert depuis 1998', $customer->allowed_facts);
         $this->assertSame('5.00', $customer->monthly_cap_eur);
         $this->assertSame(['site_text' => 'claude-haiku-5-5'], $customer->features);
+        $this->assertNull($customer->allowed_sources);
+    }
+
+    public function test_agency_limits_the_token_to_addresses_and_domains(): void
+    {
+        $this->actingAsRole(Role::SuperAdmin);
+        $customer = AiCustomer::factory()->create(['name' => 'Private VTC']);
+
+        Livewire::test(EditAiCustomer::class, ['record' => $customer->getRouteKey()])
+            ->fillForm(['allowed_sources' => ['51.159.29.181', ' Private-VTC.com ', '2001:db8::/32', '51.159.29.181']])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame(['51.159.29.181', 'private-vtc.com', '2001:db8::/32'], $customer->refresh()->allowed_sources);
+        $this->assertSame(['allowed_sources' => ['51.159.29.181', 'private-vtc.com', '2001:db8::/32']], AiConnectionLog::query()->sole()->details);
+
+        Livewire::test(EditAiCustomer::class, ['record' => $customer->getRouteKey()])
+            ->fillForm(['allowed_sources' => ['51.159.29.999']])
+            ->call('save')
+            ->assertHasFormErrors(['allowed_sources.0']);
+
+        Livewire::test(EditAiCustomer::class, ['record' => $customer->getRouteKey()])
+            ->fillForm(['allowed_sources' => []])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertNull($customer->refresh()->allowed_sources);
+    }
+
+    public function test_service_refuses_an_invalid_source(): void
+    {
+        $agency = $this->actingAsRole(Role::SuperAdmin);
+        $customer = AiCustomer::factory()->create();
+
+        foreach (['51.159.29.181/33', 'localhost', 'http://private-vtc.com', '*.private-vtc.com'] as $source) {
+            try {
+                app(AiCustomerService::class)->update($agency, $customer, ['allowed_sources' => [$source]]);
+                $this->fail("« {$source} » should have been refused.");
+            } catch (InvalidArgumentException $exception) {
+                $this->assertStringContainsString('Adresse IP ou domaine invalide', $exception->getMessage());
+            }
+        }
+
+        $this->assertNull($customer->refresh()->allowed_sources);
+    }
+
+    public function test_internal_customer_has_no_address_restriction_field(): void
+    {
+        $this->actingAsRole(Role::SuperAdmin);
+
+        Livewire::test(EditAiCustomer::class, ['record' => AiCustomer::internal()->getRouteKey()])
+            ->assertDontSee('Adresses IP et domaines autorisés');
     }
 
     public function test_admin_cannot_create_a_customer(): void

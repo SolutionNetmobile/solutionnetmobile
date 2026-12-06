@@ -18,11 +18,13 @@ use App\Services\Ai\ClaudeGateway;
 use App\Services\Ai\ClaudeRequest;
 use App\Services\Ai\ClaudeResponse;
 use App\Services\Ai\Gateway\AiIdempotency;
+use App\Services\Ai\Gateway\HostResolver;
 use App\Services\Ai\TokenUsage;
 use Database\Factories\AiCustomerFactory;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
 use Mockery\MockInterface;
 use Tests\Support\FailingGatewayFeature;
@@ -382,6 +384,47 @@ class AiGatewayApiTest extends TestCase
             ->assertHeader('Retry-After')
             ->assertJsonPath('error.code', 'rate_limited');
         $this->getJson('/api/v1/ia/compte', $this->headers($otherToken))->assertOk();
+    }
+
+    public function test_token_is_refused_outside_the_allowed_sources(): void
+    {
+        $this->mock(HostResolver::class)->shouldReceive('resolve')->with('private-vtc.com')->andReturn(['198.51.100.7']);
+        [$customer, $token] = $this->customerWithToken(['allowed_sources' => ['51.159.29.181', '192.0.2.0/24', 'private-vtc.com']]);
+        Log::spy();
+
+        foreach (['51.159.29.181', '192.0.2.44', '198.51.100.7'] as $allowed) {
+            $this->withServerVariables(['REMOTE_ADDR' => $allowed])
+                ->getJson('/api/v1/ia/compte', $this->headers($token))
+                ->assertOk();
+        }
+
+        $this->withServerVariables(['REMOTE_ADDR' => '51.159.29.182'])
+            ->postJson('/api/v1/ia/site_text', ['kind' => 'dish', 'notes' => 'Tarte'], [...$this->headers($token), 'Idempotency-Key' => 'cle-numero-1'])
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'source_not_allowed');
+
+        $this->assertSame(0, AiCall::query()->count());
+        Log::shouldHaveReceived('warning')->with('Passerelle IA : jeton utilisé depuis une adresse non autorisée', ['ai_customer_id' => $customer->id, 'ip' => '51.159.29.182'])->once();
+    }
+
+    public function test_domain_that_does_not_resolve_allows_nothing(): void
+    {
+        $this->mock(HostResolver::class)->shouldReceive('resolve')->andReturn([]);
+        [, $token] = $this->customerWithToken(['allowed_sources' => ['private-vtc.com']]);
+
+        $this->withServerVariables(['REMOTE_ADDR' => '51.159.29.181'])
+            ->getJson('/api/v1/ia/compte', $this->headers($token))
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'source_not_allowed');
+    }
+
+    public function test_token_without_allowed_sources_works_from_anywhere(): void
+    {
+        [, $token] = $this->customerWithToken();
+
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.50'])
+            ->getJson('/api/v1/ia/compte', $this->headers($token))
+            ->assertOk();
     }
 
     public function test_account_shows_status_available_features_and_budget(): void

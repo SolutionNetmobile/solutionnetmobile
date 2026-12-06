@@ -9,7 +9,10 @@ use App\Models\User;
 use App\Services\Ai\AiBudget;
 use App\Services\Ai\AiCustomerService;
 use App\Services\Ai\AiSettingsService;
+use App\Services\Ai\Gateway\SourceGuard;
+use Closure;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
@@ -93,6 +96,23 @@ class AiCustomerForm
                             ->state(fn (?AiCustomer $record): string => $record?->hasApiToken()
                                 ? $record->api_token_hint.' (émis le '.$record->api_token_issued_at?->timezone(config('ai.timezone'))->format('d/m/Y').')'
                                 : 'Aucun'),
+                    ]),
+                Section::make('Accès à l’API')
+                    ->description('Le jeton n’est accepté que depuis ces adresses. Liste vide : aucune restriction.')
+                    ->columnSpanFull()
+                    ->visible(fn (?AiCustomer $record): bool => ! ($record?->is_internal ?? false))
+                    ->schema([
+                        TagsInput::make('allowed_sources')
+                            ->label('Adresses IP et domaines autorisés')
+                            ->helperText('Une adresse IP (51.159.29.181), une plage (51.159.29.0/24) ou un domaine (private-vtc.com, dont les adresses actuelles sont autorisées). Validez chaque entrée avec Entrée.')
+                            ->placeholder('Ajouter une adresse ou un domaine')
+                            ->splitKeys([',', ' '])
+                            ->nestedRecursiveRules(['max:253', fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                                if (! SourceGuard::isValid(mb_strtolower(trim((string) $value)))) {
+                                    $fail("« {$value} » n’est ni une adresse IP, ni une plage, ni un domaine.");
+                                }
+                            }])
+                            ->disabled(fn (): bool => ! self::isAgency()),
                     ]),
                 Section::make('Ce que change le type de client')
                     ->description('Envoyé à Claude avec chaque demande, en plus de la charte Netmobile. Les types se définissent dans config/ai.php.')
