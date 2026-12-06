@@ -388,6 +388,7 @@ class AiGatewayApiTest extends TestCase
     {
         [$customer, $token] = $this->customerWithToken([
             'name' => 'Brasserie du Port',
+            'business_type' => 'bakery',
             'monthly_cap_eur' => 10,
             'features' => ['site_text' => 'claude-haiku-5-5', 'translation' => 'claude-haiku-5-5'],
         ]);
@@ -399,6 +400,12 @@ class AiGatewayApiTest extends TestCase
             ->assertExactJson(['data' => [
                 'name' => 'Brasserie du Port',
                 'active' => true,
+                'business_type' => [
+                    'key' => 'bakery',
+                    'label' => 'Boulangerie-pâtisserie',
+                    'site_text_kinds' => ['product', 'service', 'event', 'page', 'about', 'other'],
+                    'review_platforms' => ['google', 'facebook', 'other'],
+                ],
                 'features' => [['key' => 'site_text', 'label' => config('ai.features.site_text.label')]],
                 'budget' => ['month' => now(config('ai.timezone'))->format('Y-m'), 'cap_eur' => 10, 'spent_eur' => 2.5, 'remaining_eur' => 7.5],
             ]]);

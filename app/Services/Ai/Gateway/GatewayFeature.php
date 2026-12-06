@@ -13,11 +13,12 @@ use App\Services\Ai\AiTask;
 interface GatewayFeature
 {
     /**
-     * Validation rules of the JSON body.
+     * Validation rules of the JSON body; some allowed values depend on the
+     * customer's business type.
      *
      * @return array<string, mixed>
      */
-    public function rules(): array;
+    public function rules(AiCustomer $customer): array;
 
     /**
      * @param  array<string, mixed>  $input  validated body

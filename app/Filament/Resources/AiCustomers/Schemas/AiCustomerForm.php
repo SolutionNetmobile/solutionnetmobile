@@ -14,6 +14,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Livewire\Component;
@@ -48,6 +49,14 @@ class AiCustomerForm
                             ->label('Nom')
                             ->required()
                             ->maxLength(100)
+                            ->disabled(fn (): bool => ! self::isAgency()),
+                        Select::make('business_type')
+                            ->label('Type de client')
+                            ->helperText('Adapte le vocabulaire et les règles envoyés à Claude.')
+                            ->options(AiCustomer::businessTypes())
+                            ->required()
+                            ->native(false)
+                            ->live()
                             ->disabled(fn (): bool => ! self::isAgency()),
                         TextInput::make('monthly_cap_eur')
                             ->label('Plafond mensuel')
@@ -84,6 +93,33 @@ class AiCustomerForm
                             ->state(fn (?AiCustomer $record): string => $record?->hasApiToken()
                                 ? $record->api_token_hint.' (émis le '.$record->api_token_issued_at?->timezone(config('ai.timezone'))->format('d/m/Y').')'
                                 : 'Aucun'),
+                    ]),
+                Section::make('Ce que change le type de client')
+                    ->description('Envoyé à Claude avec chaque demande, en plus de la charte Netmobile. Les types se définissent dans config/ai.php.')
+                    ->columns(2)
+                    ->columnSpanFull()
+                    ->collapsible()
+                    ->visible(fn (Get $get): bool => filled($get('business_type')))
+                    ->schema([
+                        TextEntry::make('business_type_activity')
+                            ->label('Activité décrite à Claude')
+                            ->state(fn (Get $get): ?string => self::businessType($get)['activity']),
+                        TextEntry::make('business_type_rules')
+                            ->label('Règles du secteur')
+                            ->state(fn (Get $get): array => self::businessType($get)['rules'] ?: ['Aucune règle propre'])
+                            ->bulleted(fn (Get $get): bool => self::businessType($get)['rules'] !== []),
+                        TextEntry::make('business_type_kinds')
+                            ->label('Éléments des textes du site (site_text)')
+                            ->state(fn (Get $get): array => collect(self::businessType($get)['site_text_kinds'])
+                                ->map(fn (string $description, string $kind): string => "{$kind} : {$description}")
+                                ->values()
+                                ->all())
+                            ->bulleted(),
+                        TextEntry::make('business_type_platforms')
+                            ->label('Plateformes d’avis (review_reply)')
+                            ->state(fn (Get $get): string => collect(self::businessType($get)['review_platforms'])
+                                ->map(fn (string $platform): string => config("ai.review_platform_labels.{$platform}", $platform))
+                                ->implode(', ')),
                     ]),
                 Section::make('Fonctions et modèles')
                     ->description('Une fonction sans modèle n’est pas incluse dans la formule du client.')
@@ -136,6 +172,16 @@ class AiCustomerForm
                 ->disabled(fn (): bool => ! self::isAgency()))
             ->values()
             ->all();
+    }
+
+    /**
+     * Settings of the business type chosen in the form (not yet saved).
+     *
+     * @return array{label: string, activity: string|null, rules: list<string>, site_text_kinds: array<string, string>, review_platforms: list<string>}
+     */
+    private static function businessType(Get $get): array
+    {
+        return (new AiCustomer(['business_type' => $get('business_type')]))->businessType();
     }
 
     private static function isAgency(): bool

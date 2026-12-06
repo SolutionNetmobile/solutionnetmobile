@@ -154,6 +154,92 @@ return [
     'gateway_requests_per_minute' => 30,
 
     /*
+    | Types de client. Chaque client IA en a un (Paramètres › Clients IA) ;
+    | ajouter un type ici suffit à le proposer.
+    | - activity : description de l'activité donnée à Claude ;
+    | - rules : règles propres au secteur, ajoutées à la charte Netmobile ;
+    | - site_text_kinds : éléments du site que la fonction « Textes du site »
+    |   accepte (champ kind), avec leur description pour Claude ;
+    | - review_platforms : plateformes d'avis acceptées (champ platform).
+    */
+    'business_types' => [
+        'agency' => [
+            'label' => 'Agence de communication et production digitale',
+            'activity' => 'agence de communication et de production digitale',
+            'rules' => [],
+            'site_text_kinds' => [
+                'service' => 'un service ou une offre de l’agence',
+                'project' => 'une réalisation (étude de cas)',
+                'article' => 'un article de blog',
+                'page' => 'une page du site',
+                'about' => 'la présentation de l’agence',
+                'other' => 'un contenu du site',
+            ],
+            'review_platforms' => ['google', 'facebook', 'linkedin', 'other'],
+        ],
+        'private_driver' => [
+            'label' => 'Chauffeur privé (VTC)',
+            'activity' => 'chauffeur privé (VTC) assurant transferts et mises à disposition sur réservation',
+            'rules' => [
+                'Ne jamais présenter l’activité comme un taxi ni la désigner par le mot « taxi » : un chauffeur privé (VTC) se réserve obligatoirement à l’avance et ne prend aucun client dans la rue.',
+                'N’annoncer aucune durée de trajet, aucun horaire ni aucune disponibilité qui ne figure dans les données.',
+            ],
+            'site_text_kinds' => [
+                'service' => 'une prestation (transfert, mise à disposition, excursion…)',
+                'destination' => 'une destination desservie',
+                'route' => 'un itinéraire ou un trajet type',
+                'vehicle' => 'un véhicule de la flotte',
+                'faq' => 'une question fréquente et sa réponse',
+                'page' => 'une page du site',
+                'about' => 'la présentation de l’entreprise et du chauffeur',
+                'other' => 'un contenu du site',
+            ],
+            'review_platforms' => ['google', 'tripadvisor', 'facebook', 'other'],
+        ],
+        'restaurant' => [
+            'label' => 'Restaurant',
+            'activity' => 'restaurant',
+            'rules' => [],
+            'site_text_kinds' => [
+                'dish' => 'un plat ou une boisson de la carte',
+                'product' => 'un produit',
+                'service' => 'un service ou une prestation',
+                'page' => 'une page du site',
+                'about' => 'la présentation de l’établissement',
+                'event' => 'un événement',
+                'other' => 'un contenu du site',
+            ],
+            'review_platforms' => ['google', 'tripadvisor', 'facebook', 'thefork', 'other'],
+        ],
+        'bakery' => [
+            'label' => 'Boulangerie-pâtisserie',
+            'activity' => 'boulangerie-pâtisserie',
+            'rules' => [],
+            'site_text_kinds' => [
+                'product' => 'un pain, une viennoiserie, une pâtisserie ou un autre produit de la boutique',
+                'service' => 'un service (commande, traiteur, livraison…)',
+                'event' => 'un événement',
+                'page' => 'une page du site',
+                'about' => 'la présentation de la boutique',
+                'other' => 'un contenu du site',
+            ],
+            'review_platforms' => ['google', 'facebook', 'other'],
+        ],
+    ],
+
+    /*
+    | Libellés des plateformes d'avis (back-office).
+    */
+    'review_platform_labels' => [
+        'google' => 'Google',
+        'tripadvisor' => 'Tripadvisor',
+        'facebook' => 'Facebook',
+        'thefork' => 'TheFork',
+        'linkedin' => 'LinkedIn',
+        'other' => 'Autre',
+    ],
+
+    /*
     | Charte imposée par Netmobile, prioritaire sur le complément saisi dans
     | le back-office. Modifiable uniquement par l'agence (déploiement).
     | La règle sur les prix est ajoutée selon la fonction (keeps_prices).

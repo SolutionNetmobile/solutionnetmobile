@@ -17,7 +17,7 @@ class SeoGeoAnalysis extends GatewayFeatureBase
         return 'seo_geo_analysis';
     }
 
-    public function rules(): array
+    public function rules(AiCustomer $customer): array
     {
         return [
             'url' => ['nullable', 'string', 'max:500'],
@@ -50,7 +50,7 @@ class SeoGeoAnalysis extends GatewayFeatureBase
             ]),
             data: $this->data([
                 'Adresse de la page' => $input['url'] ?? null,
-                'Établissement' => $business['name'] ?? null,
+                'Entreprise' => $business['name'] ?? null,
                 'Activité' => $business['activity'] ?? null,
                 'Ville' => $business['city'] ?? null,
                 'Recherches visées' => isset($input['target_queries']) ? implode("\n", $input['target_queries']) : null,

@@ -8,6 +8,7 @@ use App\Services\Ai\AiBudget;
 use Filament\Actions\EditAction;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 
@@ -33,6 +34,9 @@ class AiCustomersTable
                     ->sortable()
                     ->weight('bold')
                     ->description(fn (AiCustomer $record): ?string => $record->is_internal ? 'Site de l’agence (boutons du back-office)' : null),
+                TextColumn::make('business_type')
+                    ->label('Type')
+                    ->formatStateUsing(fn (AiCustomer $record): string => $record->businessType()['label']),
                 IconColumn::make('is_active')->label('Actif')->boolean(),
                 TextColumn::make('spent')
                     ->label('Ce mois / plafond')
@@ -52,6 +56,7 @@ class AiCustomersTable
                     ->fontFamily('mono'),
             ])
             ->filters([
+                SelectFilter::make('business_type')->label('Type')->options(AiCustomer::businessTypes()),
                 TernaryFilter::make('is_active')->label('Statut')->trueLabel('Actifs')->falseLabel('Suspendus'),
             ])
             ->recordActions([

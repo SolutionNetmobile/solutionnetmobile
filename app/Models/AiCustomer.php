@@ -17,7 +17,7 @@ use LogicException;
  * is the internal customer; the others use the gateway.
  * Managed through App\Services\Ai\AiCustomerService.
  */
-#[Fillable(['name', 'is_active', 'monthly_cap_eur', 'alert_threshold', 'features', 'tone_charter', 'allowed_facts'])]
+#[Fillable(['name', 'business_type', 'is_active', 'monthly_cap_eur', 'alert_threshold', 'features', 'tone_charter', 'allowed_facts'])]
 #[Hidden(['api_token_hash'])]
 class AiCustomer extends Model
 {
@@ -94,6 +94,33 @@ class AiCustomer extends Model
         }
 
         return $model;
+    }
+
+    /**
+     * Labels of the business types offered (config ai.business_types).
+     *
+     * @return array<string, string> key => label
+     */
+    public static function businessTypes(): array
+    {
+        return array_map(fn (array $type): string => $type['label'], config('ai.business_types'));
+    }
+
+    /**
+     * The settings of this customer's business type; a type removed from the
+     * configuration leaves a neutral one (no rule, generic texts and platforms).
+     *
+     * @return array{label: string, activity: string|null, rules: list<string>, site_text_kinds: array<string, string>, review_platforms: list<string>}
+     */
+    public function businessType(): array
+    {
+        return array_replace([
+            'label' => (string) $this->business_type,
+            'activity' => null,
+            'rules' => [],
+            'site_text_kinds' => ['page' => 'une page du site', 'other' => 'un contenu du site'],
+            'review_platforms' => ['google', 'other'],
+        ], config("ai.business_types.{$this->business_type}") ?? []);
     }
 
     public function hasApiToken(): bool

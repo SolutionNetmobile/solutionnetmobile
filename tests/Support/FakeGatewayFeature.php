@@ -11,7 +11,7 @@ use App\Services\Ai\Gateway\GatewayFeature;
  */
 class FakeGatewayFeature implements GatewayFeature
 {
-    public function rules(): array
+    public function rules(AiCustomer $customer): array
     {
         return [
             'text' => ['required', 'string', 'max:5000'],

@@ -47,7 +47,7 @@ Le panel Filament lit `config/site.php`.
 | `contact_notes` | Notes internes et historique | FK `contact_id` (cascade), FK `user_id` (null on delete), `type` |
 | `site_settings` | Paramètres clé/valeur | `key` unique, `group` |
 | `ai_connections` | Compte Netmobile (une ligne) | clés API chiffrées des organisations Netmobile et Clients (jamais réaffichées), taux $ → €, plafond global et seuil d’alerte |
-| `ai_customers` | Clients IA | plafond mensuel, seuil, fonctions accordées avec leur modèle, complément de charte, faits autorisés, statut, empreinte SHA-256 du jeton d’API ; `is_internal` = le site de l’agence ; jamais supprimés (suspendus) |
+| `ai_customers` | Clients IA | type de client (`business_type`, liste dans `config/ai.php` : vocabulaire et règles du secteur), plafond mensuel, seuil, fonctions accordées avec leur modèle, complément de charte, faits autorisés, statut, empreinte SHA-256 du jeton d’API ; `is_internal` = le site de l’agence ; jamais supprimés (suspendus) |
 | `ai_connection_logs` | Journal du compte et des clients IA | auteur, client concerné, type de changement, réglages enregistrés (jamais une clé ni un jeton) |
 | `ai_gateway_requests` | Clés d’idempotence de la passerelle | client, clé, fonction, empreinte SHA-256 de la demande, réponse facturée chiffrée ; supprimées après 24 h (`ai:purge-gateway-requests`, toutes les heures) |
 | `ai_calls` | Registre des appels à Claude | client, statut, tokens, coût en $ et en €, objet concerné ; aucun contenu de demande ; modifié une seule fois (réserve → coût réel), jamais supprimé |

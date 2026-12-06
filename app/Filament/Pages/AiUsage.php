@@ -79,12 +79,14 @@ class AiUsage extends Page
     {
         $report = app(AiUsageReport::class);
         $month = $report->validMonth($this->month);
+        $customers = $report->customers($month);
 
         return [
             'months' => $report->months(),
             'isCurrentMonth' => $month === $report->currentMonth(),
             'totals' => $report->totals($month),
-            'customers' => $report->customers($month),
+            'customers' => $customers,
+            'businessTypes' => $report->businessTypes($customers),
             'problems' => $report->recentProblems(),
         ];
     }

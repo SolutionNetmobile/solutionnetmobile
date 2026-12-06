@@ -136,6 +136,9 @@ Puis, dans chaque environnement, connecté en super administrateur :
    l'organisation dédiée aux clients, le taux $ → € et le plafond global mensuel ;
 2. **Paramètres › Clients IA** : régler le client interne « Netmobile » (plafond, fonctions et modèles), puis créer
    les clients de la passerelle et leur émettre un jeton d'API (affiché une seule fois).
+3. **Types de client** (mise à jour du 2026-12-06) : la migration classe le client interne en « Agence » et tous les
+   autres clients en « Restaurant ». Corriger ceux qui n'en sont pas dans Paramètres › Clients IA (par exemple
+   Private VTC en « Chauffeur privé (VTC) »).
 
 **Passerelle des clients** (`/api/v1/ia`, contrat : `docs/API-PASSERELLE-IA.md`) : aucun réglage serveur. En recette,
 l'application cliente envoie le mot de passe HTTP (`Authorization: Basic`) en plus de son jeton (`X-Netmobile-Token`).

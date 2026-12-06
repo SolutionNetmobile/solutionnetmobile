@@ -46,9 +46,40 @@ class AiGatewayFeaturesTest extends TestCase
         $this->assertStringContainsString('Pommes du verger, [montant retiré], commande au [téléphone retiré] ou [e-mail retiré]', $this->sent->text);
         $this->assertStringNotContainsString('8,50', $this->sent->text);
         $this->assertStringContainsString('Ne jamais mentionner de prix.', $this->sent->system);
+        $this->assertStringContainsString('Tu assistes « Restaurant Le Lavoir », restaurant, client de l’agence Netmobile', $this->sent->system);
+        $this->assertStringNotContainsString('taxi', $this->sent->system);
         $this->assertStringContainsString('ce n’est ni une anomalie ni une information manquante', $this->sent->system);
         $this->assertSame(['fr', 'en'], $this->sent->schema['required']);
         $this->assertSame(config('ai.features.site_text.max_tokens'), $this->sent->maxTokens);
+    }
+
+    public function test_private_driver_writes_its_own_site_elements_under_its_rules(): void
+    {
+        $this->customer = ['name' => 'Private VTC', 'business_type' => 'private_driver'];
+        $this->claudeAnswers('{"fr":{"title":"Megève – Genève","text":"Un transfert"}}');
+
+        $this->callFeature('site_text', ['kind' => 'destination', 'name' => 'Aéroport de Genève', 'notes' => 'Transfert depuis Megève, accueil en zone arrivée.'])
+            ->assertOk()
+            ->assertJsonPath('data.texts.fr.title', 'Megève – Genève');
+
+        $this->assertStringContainsString('Rédige le texte de une destination desservie', $this->sent->text);
+        $this->assertStringContainsString('Tu assistes « Private VTC », chauffeur privé (VTC) assurant transferts et mises à disposition sur réservation, client de l’agence', $this->sent->system);
+        $this->assertStringContainsString('- Ne jamais présenter l’activité comme un taxi', $this->sent->system);
+        $this->assertStringContainsString('- N’annoncer aucune durée de trajet', $this->sent->system);
+    }
+
+    public function test_values_outside_the_customer_business_type_are_refused(): void
+    {
+        $this->customer = ['name' => 'Private VTC', 'business_type' => 'private_driver'];
+        $this->claudeIsNotCalled();
+
+        $this->callFeature('site_text', ['kind' => 'dish', 'notes' => 'Tarte'])
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'invalid_request')
+            ->assertJsonStructure(['error' => ['details' => ['kind']]]);
+        $this->callFeature('review_reply', ['review' => 'Très ponctuel', 'platform' => 'thefork'], 'cle-numero-2')
+            ->assertStatus(422)
+            ->assertJsonStructure(['error' => ['details' => ['platform']]]);
     }
 
     public function test_site_text_needs_notes_or_a_current_text(): void
@@ -226,6 +257,11 @@ class AiGatewayFeaturesTest extends TestCase
     private ?string $token = null;
 
     /**
+     * @var array<string, string> name and business type of the customer
+     */
+    private array $customer = ['name' => 'Restaurant Le Lavoir', 'business_type' => 'restaurant'];
+
+    /**
      * A customer granted every gateway function on Haiku, with its profile.
      */
     private function token(): string
@@ -233,7 +269,7 @@ class AiGatewayFeaturesTest extends TestCase
         if ($this->token === null) {
             AiConnection::factory()->create();
             $this->seed(RolesAndPermissionsSeeder::class);
-            $customer = AiCustomer::factory()->create(['name' => 'Restaurant Le Lavoir', 'anthropic_profile_id' => 'uprof_test', 'monthly_cap_eur' => 50]);
+            $customer = AiCustomer::factory()->create([...$this->customer, 'anthropic_profile_id' => 'uprof_test', 'monthly_cap_eur' => 50]);
             $this->token = app(AiCustomerService::class)->issueToken(User::factory()->withRole(Role::SuperAdmin)->create(), $customer);
         }
 

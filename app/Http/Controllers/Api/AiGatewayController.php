@@ -22,17 +22,25 @@ class AiGatewayController extends Controller
     public const string IDEMPOTENCY_HEADER = 'Idempotency-Key';
 
     /**
-     * The customer's access: status, functions included, budget of the month.
+     * The customer's access: status, business type (with the values its
+     * functions accept), functions included, budget of the month.
      */
     public function account(Request $request, AiBudget $budget): JsonResponse
     {
         $customer = $this->customer($request);
         $spent = $budget->spentThisMonthEur($customer);
         $cap = (float) $customer->monthly_cap_eur;
+        $businessType = $customer->businessType();
 
         return response()->json(['data' => [
             'name' => $customer->name,
             'active' => $customer->is_active,
+            'business_type' => [
+                'key' => $customer->business_type,
+                'label' => $businessType['label'],
+                'site_text_kinds' => array_keys($businessType['site_text_kinds']),
+                'review_platforms' => $businessType['review_platforms'],
+            ],
             'features' => collect($customer->features ?? [])
                 ->keys()
                 ->filter(fn (string $feature): bool => $customer->modelFor($feature) !== null && $this->handlerFor($feature) !== null)
@@ -56,7 +64,7 @@ class AiGatewayController extends Controller
             $handler = $this->handlerFor($feature)
                 ?? throw new GatewayError('Cette fonction IA n’existe pas.', 'unknown_feature');
             $key = $this->idempotencyKey($request);
-            $input = $this->validated($request, $handler);
+            $input = $this->validated($request, $customer, $handler);
             $claim = $idempotency->claim($customer, $key, $feature, hash('sha256', (string) json_encode($input)));
         } catch (GatewayError $error) {
             return $error->toResponse();
@@ -130,13 +138,13 @@ class AiGatewayController extends Controller
      *
      * @throws GatewayError
      */
-    private function validated(Request $request, GatewayFeature $handler): array
+    private function validated(Request $request, AiCustomer $customer, GatewayFeature $handler): array
     {
         if (! $request->isJson()) {
             throw new GatewayError('Le corps de la demande doit être du JSON (Content-Type: application/json).', 'invalid_request');
         }
 
-        $validator = Validator::make($request->json()->all(), $handler->rules());
+        $validator = Validator::make($request->json()->all(), $handler->rules($customer));
 
         if ($validator->fails()) {
             throw new GatewayError('La demande est incomplète ou invalide.', 'invalid_request', $validator->errors()->toArray());

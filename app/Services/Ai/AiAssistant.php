@@ -205,18 +205,22 @@ class AiAssistant
 
     /**
      * The charter's price rule depends on the function: prices are kept only
-     * where the function needs them (config ai.features.*.keeps_prices).
+     * where the function needs them (config ai.features.*.keeps_prices). The
+     * customer's business type adds its activity and its own rules.
      *
      * @param  array<string, string>  $locales
      */
     private function systemPrompt(AiCustomer $customer, string $feature, array $locales): string
     {
+        $businessType = $customer->businessType();
+        $activity = filled($businessType['activity']) ? ", {$businessType['activity']}," : ',';
+
         if ($customer->is_internal) {
             $siteName = (string) app(SettingsService::class)->get('site_name', config('app.name'));
-            $intro = "Tu rédiges des propositions de textes pour le back-office du site « {$siteName} ». Une personne relit et valide chaque proposition avant publication.";
+            $intro = 'Tu rédiges des propositions de textes pour le back-office du site « '.$siteName.' »'.rtrim($activity, ',').'. Une personne relit et valide chaque proposition avant publication.';
             $complementTitle = 'Complément de charte du site';
         } else {
-            $intro = "Tu assistes « {$customer->name} », client de l’agence Netmobile, pour ses textes et sa visibilité en ligne. Une personne relit et valide chaque proposition avant de l’utiliser.";
+            $intro = "Tu assistes « {$customer->name} »{$activity} client de l’agence Netmobile, pour ses textes et sa visibilité en ligne. Une personne relit et valide chaque proposition avant de l’utiliser.";
             $complementTitle = 'Complément de charte du client';
         }
 
@@ -228,6 +232,7 @@ class AiAssistant
             '- '.(config("ai.features.{$feature}.keeps_prices") === true
                 ? 'Reprendre à l’identique les prix présents dans les données, sans en inventer, en modifier ni en ajouter aucun.'
                 : 'Ne jamais mentionner de prix.'),
+            ...array_map(fn (string $rule): string => "- {$rule}", $businessType['rules']),
         ];
 
         if (filled($customer->tone_charter)) {

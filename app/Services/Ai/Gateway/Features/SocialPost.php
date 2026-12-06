@@ -22,7 +22,7 @@ class SocialPost extends GatewayFeatureBase
         return 'social_post';
     }
 
-    public function rules(): array
+    public function rules(AiCustomer $customer): array
     {
         return [
             'platform' => ['required', 'string', 'in:'.implode(',', array_keys(self::PLATFORMS))],

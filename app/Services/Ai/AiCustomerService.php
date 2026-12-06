@@ -29,7 +29,7 @@ class AiCustomerService
      *
      * @var list<string>
      */
-    private const array AGENCY_FIELDS = ['name', 'monthly_cap_eur', 'alert_threshold', 'features'];
+    private const array AGENCY_FIELDS = ['name', 'business_type', 'monthly_cap_eur', 'alert_threshold', 'features'];
 
     /**
      * @var list<string>
@@ -42,7 +42,7 @@ class AiCustomerService
     ) {}
 
     /**
-     * @param  array{name: string, monthly_cap_eur: float|int|string, alert_threshold: float|int|string, features?: array<string, string|null>|null, tone_charter?: string|null, allowed_facts?: string|null}  $attributes
+     * @param  array{name: string, business_type: string, monthly_cap_eur: float|int|string, alert_threshold: float|int|string, features?: array<string, string|null>|null, tone_charter?: string|null, allowed_facts?: string|null}  $attributes
      *
      * @throws AuthorizationException
      */
@@ -51,7 +51,8 @@ class AiCustomerService
         $this->settings->ensureAgency($author);
 
         $customer = new AiCustomer(['is_active' => true]);
-        $customer->fill($this->clean($customer, $attributes, [...self::AGENCY_FIELDS, ...self::EDITORIAL_FIELDS]));
+        // The type is required: an absent one is checked as empty.
+        $customer->fill($this->clean($customer, $attributes + ['business_type' => null], [...self::AGENCY_FIELDS, ...self::EDITORIAL_FIELDS]));
 
         return DB::transaction(function () use ($author, $customer): AiCustomer {
             $customer->save();
@@ -249,6 +250,7 @@ class AiCustomerService
         foreach (Arr::only($attributes, $fields) as $field => $value) {
             $clean[$field] = match ($field) {
                 'name' => trim((string) $value),
+                'business_type' => (string) $value,
                 'monthly_cap_eur' => (float) $value,
                 'alert_threshold' => (float) $value,
                 'features' => $this->cleanFeatures($customer, is_array($value) ? $value : []),
@@ -258,6 +260,10 @@ class AiCustomerService
 
         if (array_key_exists('name', $clean) && ($clean['name'] === '' || mb_strlen($clean['name']) > 100)) {
             throw new InvalidArgumentException('Le nom du client IA doit contenir de 1 à 100 caractères.');
+        }
+
+        if (array_key_exists('business_type', $clean) && ! array_key_exists($clean['business_type'], AiCustomer::businessTypes())) {
+            throw new InvalidArgumentException('Type de client inconnu : choisissez-en un dans la liste.');
         }
 
         if (array_key_exists('monthly_cap_eur', $clean) && ($clean['monthly_cap_eur'] < 0 || $clean['monthly_cap_eur'] > 100000)) {
@@ -323,6 +329,7 @@ class AiCustomerService
     {
         return [
             'name' => $customer->name,
+            'business_type' => $customer->business_type,
             'monthly_cap_eur' => (float) $customer->monthly_cap_eur,
             'alert_threshold' => (float) $customer->alert_threshold,
             'features' => $customer->features ?? [],

@@ -33,6 +33,7 @@ class AiCustomerResourceTest extends TestCase
         Livewire::test(CreateAiCustomer::class)
             ->fillForm([
                 'name' => 'Restaurant Le Lavoir',
+                'business_type' => 'restaurant',
                 'monthly_cap_eur' => 15,
                 'alert_threshold' => 0.9,
                 'features' => ['review_reply' => 'claude-haiku-5-5', 'translation' => 'claude-sonnet-5-5'],
@@ -43,6 +44,7 @@ class AiCustomerResourceTest extends TestCase
 
         $customer = AiCustomer::query()->external()->sole();
         $this->assertSame('Restaurant Le Lavoir', $customer->name);
+        $this->assertSame('restaurant', $customer->business_type);
         $this->assertTrue($customer->is_active);
         $this->assertSame(['15.00', '0.90'], [$customer->monthly_cap_eur, $customer->alert_threshold]);
         $this->assertSame(['review_reply' => 'claude-haiku-5-5', 'translation' => 'claude-sonnet-5-5'], $customer->features);
@@ -76,12 +78,79 @@ class AiCustomerResourceTest extends TestCase
 
         foreach ([['seo' => 'claude-haiku-5-5'], ['site_text' => 'gpt-imaginaire']] as $features) {
             try {
-                $service->create($agency, ['name' => 'Client', 'monthly_cap_eur' => 5, 'alert_threshold' => 0.8, 'features' => $features]);
+                $service->create($agency, ['name' => 'Client', 'business_type' => 'restaurant', 'monthly_cap_eur' => 5, 'alert_threshold' => 0.8, 'features' => $features]);
                 $this->fail('These features should have been refused.');
             } catch (InvalidArgumentException) {
                 $this->assertSame(0, AiCustomer::query()->external()->count());
             }
         }
+    }
+
+    public function test_business_type_is_required_and_must_be_known(): void
+    {
+        $agency = $this->actingAsRole(Role::SuperAdmin);
+        $service = app(AiCustomerService::class);
+
+        Livewire::test(CreateAiCustomer::class)
+            ->fillForm(['name' => 'Private VTC', 'monthly_cap_eur' => 5, 'alert_threshold' => 0.8])
+            ->call('create')
+            ->assertHasFormErrors(['business_type' => 'required']);
+
+        foreach ([[], ['business_type' => 'taxi']] as $type) {
+            try {
+                $service->create($agency, ['name' => 'Private VTC', 'monthly_cap_eur' => 5, 'alert_threshold' => 0.8, ...$type]);
+                $this->fail('This type should have been refused.');
+            } catch (InvalidArgumentException $exception) {
+                $this->assertStringContainsString('Type de client inconnu', $exception->getMessage());
+            }
+        }
+
+        $this->assertSame(0, AiCustomer::query()->external()->count());
+    }
+
+    public function test_agency_changes_the_business_type_and_the_change_is_logged(): void
+    {
+        $this->actingAsRole(Role::SuperAdmin);
+        $customer = AiCustomer::factory()->create(['name' => 'Private VTC']);
+
+        Livewire::test(EditAiCustomer::class, ['record' => $customer->getRouteKey()])
+            ->assertFormSet(['business_type' => 'restaurant'])
+            ->fillForm(['business_type' => 'private_driver'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame('private_driver', $customer->refresh()->business_type);
+        $this->assertSame(['business_type' => 'private_driver'], AiConnectionLog::query()->sole()->details);
+
+        Livewire::test(ListAiCustomers::class)
+            ->assertCanSeeTableRecords([$customer])
+            ->assertTableColumnFormattedStateSet('business_type', 'Chauffeur privé (VTC)', $customer)
+            ->filterTable('business_type', 'bakery')
+            ->assertCanNotSeeTableRecords([$customer]);
+    }
+
+    public function test_form_shows_what_the_chosen_type_changes(): void
+    {
+        $this->actingAsRole(Role::SuperAdmin);
+
+        Livewire::test(CreateAiCustomer::class)
+            ->assertDontSee('Ce que change le type de client')
+            ->fillForm(['business_type' => 'private_driver'])
+            ->assertSee('Ce que change le type de client')
+            ->assertSee('chauffeur privé (VTC) assurant transferts')
+            ->assertSee('Ne jamais présenter l’activité comme un taxi')
+            ->assertSee('destination : une destination desservie')
+            ->assertSee('Google, Tripadvisor, Facebook, Autre')
+            ->assertDontSee('TheFork')
+            ->fillForm(['business_type' => 'restaurant'])
+            ->assertSee('Aucune règle propre')
+            ->assertSee('dish : un plat ou une boisson de la carte')
+            ->assertSee('TheFork');
+    }
+
+    public function test_internal_customer_is_the_agency(): void
+    {
+        $this->assertSame('agency', AiCustomer::internal()->business_type);
     }
 
     public function test_token_is_shown_once_stored_hashed_and_replaced_on_renewal(): void

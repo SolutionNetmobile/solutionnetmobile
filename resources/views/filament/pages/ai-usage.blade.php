@@ -55,6 +55,33 @@
         </x-filament::section>
     </div>
 
+    @if (count($businessTypes) > 1)
+        <x-filament::section heading="Par type de client" description="Clients actifs ou ayant fait une demande ce mois-ci.">
+            <div style="overflow-x: auto;">
+                <table style="width: 100%; font-size: .875rem; border-collapse: collapse;">
+                    <thead>
+                        <tr style="text-align: left; color: var(--gray-500);">
+                            <th scope="col" style="{{ $cell }} font-weight: 500;">Type</th>
+                            <th scope="col" style="{{ $number }} font-weight: 500;">Clients</th>
+                            <th scope="col" style="{{ $number }} font-weight: 500;">Demandes</th>
+                            <th scope="col" style="{{ $number }} font-weight: 500;">Dépense</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($businessTypes as $type)
+                            <tr style="border-top: 1px solid var(--gray-200);">
+                                <td style="{{ $cell }}">{{ $type['label'] }}</td>
+                                <td style="{{ $number }}">{{ $type['customers'] }}</td>
+                                <td style="{{ $number }}">{{ $type['calls'] }}</td>
+                                <td style="{{ $number }}">{{ AiUsage::euros($type['spent']) }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </x-filament::section>
+    @endif
+
     <x-filament::section heading="Par client" description="Réservations des demandes en cours comprises. Les fonctions sont classées par dépense.">
         @if ($customers === [])
             <p style="font-size: .875rem; color: var(--gray-500);">Aucun client IA.</p>
@@ -80,6 +107,7 @@
                                     @if ($row['customer']->is_internal)
                                         <span style="color: var(--gray-500);">(site de l’agence)</span>
                                     @endif
+                                    <br><span style="color: var(--gray-500);">{{ $row['customer']->businessType()['label'] }}</span>
                                     @unless ($row['customer']->is_active)
                                         <br><span style="color: var(--danger-600);">Suspendu</span>
                                     @endunless

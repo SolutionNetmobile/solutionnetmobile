@@ -134,6 +134,12 @@ Idempotency-Key: 7f3c9b2e-4d1a-4c8e-9a51-0b6f2e8d1c47
   "data": {
     "name": "Restaurant Le Lavoir",
     "active": true,
+    "business_type": {
+      "key": "restaurant",
+      "label": "Restaurant",
+      "site_text_kinds": ["dish", "product", "service", "page", "about", "event", "other"],
+      "review_platforms": ["google", "tripadvisor", "facebook", "thefork", "other"]
+    },
     "features": [
       { "key": "review_reply", "label": "Réponses aux avis" }
     ],
@@ -143,6 +149,17 @@ Idempotency-Key: 7f3c9b2e-4d1a-4c8e-9a51-0b6f2e8d1c47
 ```
 
 `features` contient les fonctions incluses dans la formule du client.
+
+`business_type` est le type du client, choisi par Netmobile. Il adapte le vocabulaire et les règles envoyés à Claude, et fixe les valeurs acceptées par `site_text` (`kind`) et `review_reply` (`platform`) : `site_text_kinds` et `review_platforms` les listent pour ce client.
+
+| Type (`key`) | Libellé | `kind` acceptés (`site_text`) | `platform` acceptées (`review_reply`) |
+|---|---|---|---|
+| `agency` | Agence de communication et production digitale | `service`, `project` (réalisation), `article`, `page`, `about`, `other` | `google`, `facebook`, `linkedin`, `other` |
+| `private_driver` | Chauffeur privé (VTC) | `service` (prestation), `destination`, `route` (itinéraire), `vehicle`, `faq`, `page`, `about`, `other` | `google`, `tripadvisor`, `facebook`, `other` |
+| `restaurant` | Restaurant | `dish` (plat ou boisson), `product`, `service`, `page`, `about`, `event`, `other` | `google`, `tripadvisor`, `facebook`, `thefork`, `other` |
+| `bakery` | Boulangerie-pâtisserie | `product`, `service`, `event`, `page`, `about`, `other` | `google`, `facebook`, `other` |
+
+Une valeur hors de la liste du client est refusée (`422 invalid_request`). D'autres types pourront s'ajouter : lisez les listes de `GET /compte` plutôt que de les figer dans l'application.
 
 ### Règles communes aux fonctions `POST`
 
@@ -154,11 +171,11 @@ Idempotency-Key: 7f3c9b2e-4d1a-4c8e-9a51-0b6f2e8d1c47
 
 ### `POST /site_text` — textes du site
 
-Rédige ou réécrit le texte d'un élément du site (plat, produit, service, page…). Prix retirés.
+Rédige ou réécrit le texte d'un élément du site (plat, destination, produit, page…). Prix retirés.
 
 | Champ | Type | Obligatoire | Description |
 |---|---|---|---|
-| `kind` | texte | oui | `dish` (plat ou boisson), `product`, `service`, `page`, `about` (présentation de l'établissement), `event`, `other` |
+| `kind` | texte | oui | Un élément de `business_type.site_text_kinds` (`GET /compte`), par exemple `dish` pour un restaurant ou `destination` pour un chauffeur privé |
 | `name` | texte ≤ 150 | non | Nom de l'élément |
 | `notes` | texte ≤ 4 000 | oui sans `current_text` | Éléments à exploiter (ingrédients, points forts…) |
 | `current_text` | texte ≤ 10 000 | non | Texte actuel à améliorer |
@@ -195,7 +212,7 @@ Le nom de l'auteur n'est jamais transmis à Claude : envoyez-le dans `author_nam
 | `review` | texte ≤ 5 000 | oui | Texte de l'avis |
 | `rating` | entier 1–5 | non | Note donnée |
 | `author_name` | texte ≤ 100 | non | Nom affiché de l'auteur (sert uniquement à l'effacer) |
-| `platform` | texte | non | `google`, `tripadvisor`, `facebook`, `thefork`, `other` |
+| `platform` | texte | non | Une plateforme de `business_type.review_platforms` (`GET /compte`) |
 | `signature` | texte ≤ 100 | non | Signature de fin, par exemple « L'équipe du Lavoir » |
 | `locales` | liste de 1 | non | Langue de la réponse (`["fr"]` par défaut) |
 
@@ -278,3 +295,4 @@ curl https://recette.solution-netmobile.fr/api/v1/ia/compte \
 |---|---|---|
 | v1 (partielle) | 2026-12-05 | Authentification, idempotence, limites, erreurs, `GET /compte`. |
 | v1 | 2026-12-05 | Les cinq fonctions : `site_text`, `social_post`, `review_reply`, `translation`, `seo_geo_analysis`. |
+| v1.1 | 2026-12-06 | Types de client : `business_type` dans `GET /compte` ; `kind` (`site_text`) et `platform` (`review_reply`) dépendent du type. Contrat inchangé pour les restaurants. |

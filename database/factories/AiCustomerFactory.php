@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Factories\Factory;
 class AiCustomerFactory extends Factory
 {
     /**
-     * An active gateway customer with every gateway feature on Haiku and a 2 € cap.
+     * An active gateway restaurant with every gateway feature on Haiku and a 2 € cap.
      *
      * @return array<string, mixed>
      */
@@ -19,6 +19,7 @@ class AiCustomerFactory extends Factory
     {
         return [
             'name' => fake()->company(),
+            'business_type' => 'restaurant',
             'is_active' => true,
             'monthly_cap_eur' => 2,
             'alert_threshold' => 0.8,
@@ -31,6 +32,11 @@ class AiCustomerFactory extends Factory
     public function suspended(): static
     {
         return $this->state(['is_active' => false]);
+    }
+
+    public function businessType(string $type): static
+    {
+        return $this->state(['business_type' => $type]);
     }
 
     public function cap(float $euros): static

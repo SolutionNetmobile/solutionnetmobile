@@ -111,6 +111,27 @@ class AiUsageReport
     }
 
     /**
+     * The customers of the month grouped by business type, most expensive first.
+     *
+     * @param  list<array{customer: AiCustomer, spent: float, calls: int}>  $customers  rows of customers()
+     * @return list<array{label: string, customers: int, calls: int, spent: float}>
+     */
+    public function businessTypes(array $customers): array
+    {
+        return collect($customers)
+            ->groupBy(fn (array $row): string => $row['customer']->business_type)
+            ->map(fn ($rows): array => [
+                'label' => $rows->first()['customer']->businessType()['label'],
+                'customers' => $rows->count(),
+                'calls' => (int) $rows->sum('calls'),
+                'spent' => round((float) $rows->sum('spent'), 6),
+            ])
+            ->sortByDesc('spent')
+            ->values()
+            ->all();
+    }
+
+    /**
      * @return array{spent: float, calls: int, succeeded: int, problems: int, cap: float|null, state: string|null}
      */
     public function totals(string $month): array
@@ -180,7 +201,7 @@ class AiUsageReport
     }
 
     /**
-     * Usage of the month per customer, function and model, as CSV (UTF-8 with
+     * Usage of the month per customer (with its type), function and model, as CSV (UTF-8 with
      * BOM, ";" separator for Excel FR), for invoicing. The real cost of settled
      * calls is apart from the maximum still reserved by calls in progress (or
      * left pending by a dead process).
@@ -193,10 +214,10 @@ class AiUsageReport
         $rows = AiCall::query()
             ->createdBetween($start, $end)
             ->join('ai_customers', 'ai_customers.id', '=', 'ai_calls.ai_customer_id')
-            ->groupBy('ai_customers.id', 'ai_customers.name', 'ai_calls.feature', 'ai_calls.model')
+            ->groupBy('ai_customers.id', 'ai_customers.name', 'ai_customers.business_type', 'ai_calls.feature', 'ai_calls.model')
             ->orderBy('ai_customers.name')
             ->orderBy('ai_calls.feature')
-            ->selectRaw('ai_customers.name as customer, ai_calls.feature, ai_calls.model, COUNT(*) as calls,
+            ->selectRaw('ai_customers.name as customer, ai_customers.business_type, ai_calls.feature, ai_calls.model, COUNT(*) as calls,
                 SUM(CASE WHEN ai_calls.status = ? THEN 1 ELSE 0 END) as succeeded,
                 SUM(CASE WHEN ai_calls.status = ? THEN 1 ELSE 0 END) as refused,
                 SUM(CASE WHEN ai_calls.status = ? THEN 1 ELSE 0 END) as errors,
@@ -210,15 +231,18 @@ class AiUsageReport
             ->toBase()
             ->get();
 
-        return response()->streamDownload(function () use ($rows, $month): void {
+        $types = AiCustomer::businessTypes();
+
+        return response()->streamDownload(function () use ($rows, $month, $types): void {
             $handle = fopen('php://output', 'w');
             fwrite($handle, "\xEF\xBB\xBF");
-            fputcsv($handle, ['Mois', 'Client', 'Fonction', 'Modèle', 'Demandes', 'Réussies', 'Refusées', 'Erreurs', 'En cours', 'Tokens en entrée', 'Tokens en sortie', 'Coût réel (€)', 'Réservé en cours (€)'], ';', escape: '');
+            fputcsv($handle, ['Mois', 'Client', 'Type', 'Fonction', 'Modèle', 'Demandes', 'Réussies', 'Refusées', 'Erreurs', 'En cours', 'Tokens en entrée', 'Tokens en sortie', 'Coût réel (€)', 'Réservé en cours (€)'], ';', escape: '');
 
             foreach ($rows as $row) {
                 fputcsv($handle, array_map(self::neutralizeFormula(...), [
                     $month,
                     $row->customer,
+                    $types[$row->business_type] ?? $row->business_type,
                     config("ai.features.{$row->feature}.label", $row->feature),
                     $row->model,
                     (int) $row->calls,

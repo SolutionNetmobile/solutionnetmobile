@@ -113,7 +113,7 @@ class AiUsagePageTest extends TestCase
     {
         $this->actingAsRole(Role::Admin);
         $lavoir = AiCustomer::factory()->create(['name' => '=Lavoir']);
-        $homonym = AiCustomer::factory()->create(['name' => '=Lavoir']);
+        $homonym = AiCustomer::factory()->businessType('private_driver')->create(['name' => '=Lavoir']);
         AiCall::factory()->forCustomer($homonym)->costing(0.5)->create(['feature' => 'translation']);
         AiCall::factory()->forCustomer($lavoir)->pending()->costing(0.4)->create(['feature' => 'translation', 'input_tokens' => 0, 'output_tokens' => 0]);
         AiCall::factory()->forCustomer($lavoir)->costing(1.5)->create(['feature' => 'translation', 'input_tokens' => 100, 'output_tokens' => 50]);
@@ -126,12 +126,29 @@ class AiUsagePageTest extends TestCase
         $content = (string) ob_get_clean();
 
         $lines = explode("\n", trim(substr($content, 3)));
-        $this->assertSame('Mois;Client;Fonction;Modèle;Demandes;Réussies;Refusées;Erreurs;"En cours";"Tokens en entrée";"Tokens en sortie";"Coût réel (€)";"Réservé en cours (€)"', $lines[0]);
+        $this->assertSame('Mois;Client;Type;Fonction;Modèle;Demandes;Réussies;Refusées;Erreurs;"En cours";"Tokens en entrée";"Tokens en sortie";"Coût réel (€)";"Réservé en cours (€)"', $lines[0]);
         // Two customers with the same name stay on two lines.
         $this->assertEqualsCanonicalizing([
-            "2026-12;'=Lavoir;Traductions;claude-haiku-5-5;3;1;1;0;1;110;55;1,7500;0,4000",
-            "2026-12;'=Lavoir;Traductions;claude-haiku-5-5;1;1;0;0;0;1200;300;0,5000;0,0000",
+            "2026-12;'=Lavoir;Restaurant;Traductions;claude-haiku-5-5;3;1;1;0;1;110;55;1,7500;0,4000",
+            "2026-12;'=Lavoir;\"Chauffeur privé (VTC)\";Traductions;claude-haiku-5-5;1;1;0;0;0;1200;300;0,5000;0,0000",
         ], array_slice($lines, 1));
+    }
+
+    public function test_spending_is_summed_per_business_type(): void
+    {
+        $this->actingAsRole(Role::Admin);
+        AiConnection::factory()->create();
+        $lavoir = AiCustomer::factory()->create(['name' => 'Le Lavoir']);
+        $port = AiCustomer::factory()->create(['name' => 'Brasserie du Port']);
+        $vtc = AiCustomer::factory()->businessType('private_driver')->create(['name' => 'Private VTC']);
+        AiCall::factory()->forCustomer($lavoir)->costing(1.0)->create();
+        AiCall::factory()->forCustomer($port)->costing(2.0)->create();
+        AiCall::factory()->forCustomer($vtc)->costing(0.5)->create();
+
+        Livewire::test(AiUsage::class)
+            ->assertSee('Par type de client')
+            ->assertSeeInOrder(['Par type de client', 'Restaurant', '2', '2', '3,00 €', 'Chauffeur privé (VTC)', '1', '1', '0,50 €', 'Agence de communication', 'Par client'])
+            ->assertSeeInOrder(['Private VTC', 'Chauffeur privé (VTC)', '0,50 €']);
     }
 
     public function test_page_shows_the_daily_chart(): void
