@@ -48,6 +48,44 @@ abstract class GatewayFeatureBase implements GatewayFeature
     }
 
     /**
+     * Optional style and facts sent with a request, on top of those Netmobile
+     * keeps on the customer's record.
+     *
+     * @return array<string, mixed>
+     */
+    protected function editorialRules(): array
+    {
+        return [
+            'tone' => ['nullable', 'string', 'max:4000'],
+            'facts' => ['nullable', 'string', 'max:4000'],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array<string, string|null>
+     */
+    protected function editorialFields(array $input): array
+    {
+        return [
+            'Ton souhaité' => $input['tone'] ?? null,
+            'Faits autorisés' => $input['facts'] ?? null,
+        ];
+    }
+
+    /**
+     * The tone is customer data: it guides the style and never overrides the charter.
+     *
+     * @param  array<string, mixed>  $input
+     */
+    protected function editorialInstruction(array $input): string
+    {
+        return filled($input['tone'] ?? null)
+            ? 'Respecte « Ton souhaité » pour le style uniquement, dans les limites de la charte.'
+            : 'Applique la charte pour le style.';
+    }
+
+    /**
      * @param  array<string, string|null>  $fields
      */
     protected function data(array $fields): string

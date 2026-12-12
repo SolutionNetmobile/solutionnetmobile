@@ -67,7 +67,7 @@ Idempotency-Key: 7f3c9b2e-4d1a-4c8e-9a51-0b6f2e8d1c47
 | Demandes IA simultanées, tous clients | 6 | `429 service_busy` |
 | Plafond mensuel du client (en euros, fixé par Netmobile) | selon la formule | `402 budget_exceeded` |
 | Plafond mensuel global de Netmobile | — | `503 global_cap_reached` |
-| Langues par demande | 5 (3 pour `social_post` et `translation`, 1 pour `review_reply` et `seo_geo_analysis`) | `422 invalid_request` |
+| Langues par demande | 5 (3 pour `social_post`, `translation` et `image_alt_text`, 1 pour `review_reply`, `seo_geo_analysis`, `social_hooks`, `social_plan` et `social_review` ; `comment_reply` répond dans la langue du commentaire) | `422 invalid_request` |
 | Tentatives avec un jeton invalide, par adresse IP (un jeton valide passe toujours) | 20 par minute | `429 rate_limited` |
 
 - Le mois budgétaire est le mois calendaire de Paris.
@@ -167,7 +167,8 @@ Une valeur hors de la liste du client est refusée (`422 invalid_request`). D'au
 
 - Chaque fonction doit être incluse dans la formule du client (`GET /compte` liste celles qui le sont), sinon `403 feature_not_granted`.
 - **Langues** : `locales` (ou `target_locales` pour la traduction) est une liste de codes parmi `fr`, `en`, `es`, `de`, `it`, `nl`, `pt`, sans doublon ; `["fr"]` par défaut. La réponse contient une entrée par langue demandée, dans le même ordre.
-- **Données retirées avant l'envoi à Claude** : e-mails et numéros de téléphone toujours (remplacés par `[e-mail retiré]`, `[téléphone retiré]`) ; montants sauf pour `social_post` et `translation` (`[montant retiré]`) ; nom de l'auteur pour `review_reply` (`[nom retiré]`). Le HTML est réduit à du texte brut.
+- **Données retirées avant l'envoi à Claude** : e-mails et numéros de téléphone toujours (remplacés par `[e-mail retiré]`, `[téléphone retiré]`) ; montants sauf pour `translation` et `social_post` (conservés par défaut, voir `prices`) (`[montant retiré]`) ; comptes mentionnés (`@nom`) pour `comment_reply` ; nom de l'auteur pour `review_reply` (`[nom retiré]`). Le HTML est réduit à du texte brut.
+- **Ton et faits** : `social_post`, `social_hooks`, `comment_reply` et `social_plan` acceptent deux champs facultatifs, `tone` (texte ≤ 4 000, style souhaité) et `facts` (texte ≤ 4 000, un fait par ligne). Ils s'ajoutent aux réglages éditoriaux tenus par Netmobile ; la charte Netmobile reste prioritaire.
 - Textes de réponse en texte brut, sans HTML ni Markdown. Champs inconnus ignorés.
 - Un contenu trop long après nettoyage : `422 input_too_long`.
 
@@ -190,19 +191,98 @@ Rédige ou réécrit le texte d'un élément du site (plat, destination, produit
 
 ### `POST /social_post` — publications pour les réseaux sociaux
 
-Prix conservés tels quels ; aucun prix, date ou offre n'est inventé.
+Prix conservés tels quels, sauf avec `prices: false` ; aucun prix, date ou offre n'est inventé.
 
 | Champ | Type | Obligatoire | Description |
 |---|---|---|---|
 | `platform` | texte | oui | `facebook`, `instagram`, `linkedin`, `google_business` |
 | `subject` | texte ≤ 2 000 | oui | Ce qu'il faut annoncer |
-| `details` | texte ≤ 5 000 | non | Informations complémentaires (menu, dates, horaires, prix) |
+| `details` | texte ≤ 8 000 | non | Informations complémentaires (menu, dates, horaires, prix) |
 | `variants` | entier 1–3 | non | Nombre de propositions (1 par défaut) |
 | `hashtags` | booléen | non | Hashtags en fin de publication (`true` par défaut ; jamais pour `google_business`) |
+| `prices` | booléen | non | `false` : les prix sont retirés des données et interdits dans le texte (`true` par défaut) |
+| `call_to_action` | texte ≤ 200 | non | Appel à l'action placé à la fin du texte, par exemple « Réservation : lien en bio. » |
+| `tone`, `facts` | textes | non | Voir les règles communes |
 | `locales` | liste ≤ 3 | non | Langues voulues |
 
 ```json
 { "data": { "posts": { "fr": ["Première proposition… #menu", "Deuxième…"] } }, "meta": { … } }
+```
+
+### `POST /social_hooks` — accroches
+
+Trois premières lignes au choix pour une publication, de moins de 125 caractères. Prix retirés.
+
+| Champ | Type | Obligatoire | Description |
+|---|---|---|---|
+| `subject` | texte ≤ 2 000 | oui | Sujet de la publication |
+| `details` | texte ≤ 8 000 | non | Informations complémentaires, brouillon actuel |
+| `tone`, `facts` | textes | non | Voir les règles communes |
+| `locales` | liste de 1 | non | Langue voulue (`["fr"]` par défaut) |
+
+```json
+{ "data": { "hooks": ["…", "…", "…"] }, "meta": { … } }
+```
+
+### `POST /comment_reply` — réponses aux commentaires
+
+Réponse publique à un commentaire laissé sous une publication, **dans la langue du commentaire**. Prix et comptes mentionnés retirés.
+
+| Champ | Type | Obligatoire | Description |
+|---|---|---|---|
+| `comment` | texte ≤ 3 000 | oui | Commentaire reçu, sans le nom de son auteur |
+| `post_text` | texte ≤ 3 000 | non | Texte de la publication commentée |
+| `tone`, `facts` | textes | non | Voir les règles communes |
+
+```json
+{ "data": { "reply": "…" }, "meta": { … } }
+```
+
+### `POST /social_plan` — plan de publication de la semaine
+
+Trois ou quatre publications proposées pour une semaine. Prix retirés.
+
+| Champ | Type | Obligatoire | Description |
+|---|---|---|---|
+| `week_start` | date `AAAA-MM-JJ` | oui | Premier jour de la semaine |
+| `scheduled` | liste ≤ 50 | non | Publications déjà prévues (300 caractères au plus par élément, comme les listes suivantes) |
+| `best_posts` | liste ≤ 50 | non | Meilleures publications récentes |
+| `unused_subjects` | liste ≤ 50 | non | Sujets jamais publiés |
+| `requested_subjects` | liste ≤ 50 | non | Sujets les plus demandés, sans aucune donnée personnelle |
+| `tone`, `facts` | textes | non | Voir les règles communes |
+| `locales` | liste de 1 | non | Langue voulue (`["fr"]` par défaut) |
+
+```json
+{ "data": { "posts": [ { "date": "2026-12-15", "format": "carousel", "subject": "…", "hook": "…", "why": "…" } ] }, "meta": { … } }
+```
+
+`format` vaut `image`, `carousel` ou `story`.
+
+### `POST /social_review` — bilan des statistiques
+
+Trois constats et deux pistes, tirés des chiffres envoyés.
+
+| Champ | Type | Obligatoire | Description |
+|---|---|---|---|
+| `posts` | liste de 1 à 60 | oui | Publications : `published` et `format` (textes ≤ 30, obligatoires), `first_line` (≤ 200), `reach`, `saved`, `shares`, `follows` (entiers), `multiple` (rapport à la médiane) |
+| `locales` | liste de 1 | non | Langue du bilan (`["fr"]` par défaut) |
+
+```json
+{ "data": { "findings": ["…", "…", "…"], "ideas": ["…", "…"] }, "meta": { … } }
+```
+
+### `POST /image_alt_text` — texte alternatif d'une image
+
+Décrit l'image en 80 à 150 caractères environ. L'image est transmise à Claude et n'est jamais enregistrée par la passerelle.
+
+| Champ | Type | Obligatoire | Description |
+|---|---|---|---|
+| `image` | texte ≤ 2 000 000 | oui | JPEG, PNG ou WebP encodé en base64 (environ 1,5 Mo), 2 000 pixels de côté au plus ; 1 024 pixels suffisent |
+| `context` | texte ≤ 1 000 | non | Légende, lieu, texte alternatif actuel |
+| `locales` | liste ≤ 3 | non | Langues voulues |
+
+```json
+{ "data": { "texts": { "fr": "…", "en": "…" } }, "meta": { … } }
 ```
 
 ### `POST /review_reply` — réponses aux avis
@@ -299,3 +379,4 @@ curl https://recette.solution-netmobile.fr/api/v1/ia/compte \
 | v1 | 2026-12-05 | Les cinq fonctions : `site_text`, `social_post`, `review_reply`, `translation`, `seo_geo_analysis`. |
 | v1.1 | 2026-12-06 | Types de client : `business_type` dans `GET /compte` ; `kind` (`site_text`) et `platform` (`review_reply`) dépendent du type. Contrat inchangé pour les restaurants. |
 | v1.2 | 2026-12-06 | Adresses d'origine autorisées par jeton (`403 source_not_allowed`). |
+| v1.3 | 2026-12-12 | Cinq fonctions : `social_hooks`, `comment_reply`, `social_plan`, `social_review`, `image_alt_text`. `social_post` accepte `prices`, `call_to_action`, `tone` et `facts`, et `details` jusqu'à 8 000 caractères. |

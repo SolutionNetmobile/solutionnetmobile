@@ -1,9 +1,14 @@
 <?php
 
+use App\Services\Ai\Gateway\Features\CommentReply;
+use App\Services\Ai\Gateway\Features\ImageAltText;
 use App\Services\Ai\Gateway\Features\ReviewReply;
 use App\Services\Ai\Gateway\Features\SeoGeoAnalysis;
 use App\Services\Ai\Gateway\Features\SiteText;
+use App\Services\Ai\Gateway\Features\SocialHooks;
+use App\Services\Ai\Gateway\Features\SocialPlan;
 use App\Services\Ai\Gateway\Features\SocialPost;
+use App\Services\Ai\Gateway\Features\SocialReview;
 use App\Services\Ai\Gateway\Features\Translation;
 
 /*
@@ -89,7 +94,7 @@ return [
             'label' => 'Publications pour les réseaux sociaux',
             'max_tokens' => 4000,
             'effort' => 'low',
-            'max_input_bytes' => 10000,
+            'max_input_bytes' => 24000,
             'keeps_prices' => true,
             'handler' => SocialPost::class,
         ],
@@ -119,6 +124,51 @@ return [
             'max_input_bytes' => 60000,
             'keeps_prices' => false,
             'handler' => SeoGeoAnalysis::class,
+        ],
+        'social_hooks' => [
+            'scope' => 'gateway',
+            'label' => 'Accroches pour les réseaux sociaux',
+            'max_tokens' => 2000,
+            'effort' => 'low',
+            'max_input_bytes' => 24000,
+            'keeps_prices' => false,
+            'handler' => SocialHooks::class,
+        ],
+        'comment_reply' => [
+            'scope' => 'gateway',
+            'label' => 'Réponses aux commentaires',
+            'max_tokens' => 1500,
+            'effort' => 'low',
+            'max_input_bytes' => 16000,
+            'keeps_prices' => false,
+            'handler' => CommentReply::class,
+        ],
+        'social_plan' => [
+            'scope' => 'gateway',
+            'label' => 'Plan de publication de la semaine',
+            'max_tokens' => 4000,
+            'effort' => 'low',
+            'max_input_bytes' => 30000,
+            'keeps_prices' => false,
+            'handler' => SocialPlan::class,
+        ],
+        'social_review' => [
+            'scope' => 'gateway',
+            'label' => 'Bilan des statistiques des réseaux sociaux',
+            'max_tokens' => 2500,
+            'effort' => 'low',
+            'max_input_bytes' => 30000,
+            'keeps_prices' => false,
+            'handler' => SocialReview::class,
+        ],
+        'image_alt_text' => [
+            'scope' => 'gateway',
+            'label' => 'Texte alternatif des images',
+            'max_tokens' => 1500,
+            'effort' => 'low',
+            'max_input_bytes' => 4000,
+            'keeps_prices' => false,
+            'handler' => ImageAltText::class,
         ],
     ],
 

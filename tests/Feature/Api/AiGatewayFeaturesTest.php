@@ -14,11 +14,12 @@ use App\Services\Ai\ClaudeResponse;
 use App\Services\Ai\TokenUsage;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /**
- * The five gateway functions: what is sent to Claude (data rules per
+ * The gateway functions: what is sent to Claude (data rules per
  * function) and what the customer's application receives.
  */
 class AiGatewayFeaturesTest extends TestCase
@@ -223,11 +224,106 @@ class AiGatewayFeaturesTest extends TestCase
             ->assertJsonPath('error.code', 'unreadable');
     }
 
+    public function test_social_post_without_prices_follows_the_tone_facts_and_call_to_action_sent(): void
+    {
+        $this->claudeAnswers('{"fr":{"posts":["Megève, porte à porte."]}}');
+
+        $this->callFeature('social_post', [
+            'platform' => 'instagram',
+            'subject' => 'Transfert vers Megève à 250 €',
+            'prices' => false,
+            'hashtags' => false,
+            'call_to_action' => 'Réservation : lien en bio.',
+            'tone' => 'Vouvoiement, sobre.',
+            'facts' => 'Genève → Megève : 1h10.',
+        ])->assertOk();
+
+        $this->assertStringContainsString('Transfert vers Megève à [montant retiré]', $this->sent->text);
+        $this->assertStringContainsString('Ne mentionne aucun prix.', $this->sent->text);
+        $this->assertStringContainsString("Appel à l’action :\nRéservation : lien en bio.", $this->sent->text);
+        $this->assertStringContainsString("Ton souhaité :\nVouvoiement, sobre.", $this->sent->text);
+        $this->assertStringContainsString("Faits autorisés :\nGenève → Megève : 1h10.", $this->sent->text);
+        $this->assertStringContainsString('pour le style uniquement', $this->sent->text);
+    }
+
+    public function test_social_hooks_returns_three_opening_lines_at_most(): void
+    {
+        $this->claudeAnswers('{"en":{"hooks":["One","Two","Three","Four"]}}');
+
+        $this->callFeature('social_hooks', ['subject' => 'Megève, dès 250 €', 'locales' => ['en']])
+            ->assertOk()
+            ->assertJsonPath('data', ['hooks' => ['One', 'Two', 'Three']]);
+
+        $this->assertStringContainsString('Megève, dès [montant retiré]', $this->sent->text);
+    }
+
+    public function test_comment_reply_answers_in_the_language_of_the_comment_without_the_accounts_mentioned(): void
+    {
+        $this->claudeAnswers('{"reply":{"text":"Yes, we do."}}');
+
+        $this->callFeature('comment_reply', ['comment' => '@marie.lambert do you go to Verbier? me@example.com', 'post_text' => 'Courchevel'])
+            ->assertOk()
+            ->assertJsonPath('data', ['reply' => 'Yes, we do.']);
+
+        $this->assertStringContainsString('[nom retiré] do you go to Verbier? [e-mail retiré]', $this->sent->text);
+        $this->assertStringContainsString('reply (langue du commentaire reçu)', $this->sent->system);
+    }
+
+    public function test_social_plan_returns_dated_posts_for_the_week(): void
+    {
+        $post = ['date' => '2026-12-15', 'format' => 'carousel', 'subject' => 'Courchevel', 'hook' => 'Skis en soute.', 'why' => 'Très demandé.'];
+        $this->claudeAnswers((string) json_encode(['fr' => ['posts' => [$post]]]));
+
+        $this->callFeature('social_plan', ['week_start' => '2026-12-14', 'scheduled' => ['2026-12-16 · Image · Megève'], 'unused_subjects' => []])
+            ->assertOk()
+            ->assertJsonPath('data', ['posts' => [$post]]);
+
+        $this->assertStringContainsString('du 2026-12-14 au 2026-12-20', $this->sent->text);
+        $this->assertStringContainsString("Déjà prévu :\n- 2026-12-16 · Image · Megève", $this->sent->text);
+        $this->assertStringContainsString("Sujets jamais publiés :\n(rien)", $this->sent->text);
+    }
+
+    public function test_social_review_reads_the_figures_of_the_posts(): void
+    {
+        $this->claudeAnswers('{"fr":{"findings":["A","B","C","D"],"ideas":["E"]}}');
+
+        $this->callFeature('social_review', ['posts' => [['published' => '01/12/2026', 'format' => 'Image', 'first_line' => 'Courchevel de nuit.', 'reach' => 900, 'saved' => 12, 'multiple' => 1.5]]])
+            ->assertOk()
+            ->assertJsonPath('data', ['findings' => ['A', 'B', 'C'], 'ideas' => ['E']]);
+
+        $this->assertStringContainsString('« Courchevel de nuit. » · portée 900 · enregistrements 12 · partages ? · abonnements ? · ×1,5 la médiane', $this->sent->text);
+    }
+
+    public function test_image_alt_text_sends_the_image_and_returns_one_text_per_language(): void
+    {
+        $this->claudeAnswers('{"fr":{"text":"Un van noir."},"en":{"text":"A black van."}}');
+        $image = UploadedFile::fake()->image('van.jpg', 40, 30)->getContent();
+
+        $this->callFeature('image_alt_text', ['image' => base64_encode($image), 'context' => 'Megève', 'locales' => ['fr', 'en']])
+            ->assertOk()
+            ->assertJsonPath('data', ['texts' => ['fr' => 'Un van noir.', 'en' => 'A black van.']]);
+
+        $sentImage = $this->sent->images[0];
+        $this->assertSame([$image, 'image/jpeg', 40, 30], [$sentImage->data, $sentImage->mediaType, $sentImage->width, $sentImage->height]);
+    }
+
+    public function test_image_alt_text_refuses_unreadable_and_oversized_images(): void
+    {
+        $this->claudeIsNotCalled();
+        $images = [base64_encode('pas une image'), 'pas du base64 !', base64_encode(UploadedFile::fake()->image('large.jpg', 2001, 10)->getContent())];
+
+        foreach ($images as $index => $image) {
+            $this->callFeature('image_alt_text', ['image' => $image], "cle-numero-{$index}")
+                ->assertStatus(422)
+                ->assertJsonStructure(['error' => ['details' => ['image']]]);
+        }
+    }
+
     public function test_every_gateway_function_is_listed_on_the_account(): void
     {
         $this->getJson('/api/v1/ia/compte', ['X-Netmobile-Token' => $this->token()])
             ->assertOk()
-            ->assertJsonPath('data.features.*.key', ['site_text', 'social_post', 'review_reply', 'translation', 'seo_geo_analysis']);
+            ->assertJsonPath('data.features.*.key', ['site_text', 'social_post', 'review_reply', 'translation', 'seo_geo_analysis', 'social_hooks', 'comment_reply', 'social_plan', 'social_review', 'image_alt_text']);
     }
 
     private function claudeAnswers(string $json): void
