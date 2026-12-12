@@ -210,7 +210,9 @@ return [
     | - rules : règles propres au secteur, ajoutées à la charte Netmobile ;
     | - site_text_kinds : éléments du site que la fonction « Textes du site »
     |   accepte (champ kind), avec leur description pour Claude ;
-    | - review_platforms : plateformes d'avis acceptées (champ platform).
+    | - review_platforms : plateformes d'avis acceptées (champ platform) ;
+    | - recommended_features : formule proposée dans la fiche du client
+    |   (fonction => modèle), facultative.
     */
     'business_types' => [
         'agency' => [
@@ -245,6 +247,15 @@ return [
                 'other' => 'un contenu du site',
             ],
             'review_platforms' => ['google', 'tripadvisor', 'facebook', 'other'],
+            // Les fonctions utilisées par le site Private VTC.
+            'recommended_features' => [
+                'social_post' => 'claude-opus-5-5',
+                'social_hooks' => 'claude-opus-5-5',
+                'comment_reply' => 'claude-opus-5-5',
+                'social_plan' => 'claude-opus-5-5',
+                'social_review' => 'claude-opus-5-5',
+                'image_alt_text' => 'claude-haiku-5-5',
+            ],
         ],
         'restaurant' => [
             'label' => 'Restaurant',

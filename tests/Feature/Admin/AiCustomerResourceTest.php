@@ -12,6 +12,7 @@ use App\Models\AiCall;
 use App\Models\AiConnectionLog;
 use App\Models\AiCustomer;
 use App\Services\Ai\AiCustomerService;
+use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -84,6 +85,37 @@ class AiCustomerResourceTest extends TestCase
                 $this->assertSame(0, AiCustomer::query()->external()->count());
             }
         }
+    }
+
+    public function test_agency_applies_the_functions_recommended_for_a_private_driver(): void
+    {
+        $this->actingAsRole(Role::SuperAdmin);
+        $customer = AiCustomer::factory()->create(['business_type' => 'private_driver', 'monthly_cap_eur' => 5, 'features' => ['translation' => 'claude-haiku-5-5']]);
+
+        Livewire::test(EditAiCustomer::class, ['record' => $customer->getRouteKey()])
+            ->callAction(TestAction::make('applyRecommendedFeatures')->schemaComponent('fonctions-et-modeles::data::section'))
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertEqualsCanonicalizing(
+            ['translation', 'social_post', 'social_hooks', 'comment_reply', 'social_plan', 'social_review', 'image_alt_text'],
+            array_keys($customer->refresh()->features),
+        );
+        $this->assertSame('claude-haiku-5-5', $customer->modelFor('image_alt_text'));
+    }
+
+    public function test_recommended_functions_are_offered_to_the_agency_only_and_for_types_that_have_some(): void
+    {
+        $label = 'Appliquer la formule recommandée';
+        $driver = AiCustomer::factory()->create(['business_type' => 'private_driver']);
+        $restaurant = AiCustomer::factory()->create(['business_type' => 'restaurant']);
+
+        $this->actingAsRole(Role::SuperAdmin);
+        Livewire::test(EditAiCustomer::class, ['record' => $driver->getRouteKey()])->assertSee($label);
+        Livewire::test(EditAiCustomer::class, ['record' => $restaurant->getRouteKey()])->assertDontSee($label);
+
+        $this->actingAsRole(Role::Admin);
+        Livewire::test(EditAiCustomer::class, ['record' => $driver->getRouteKey()])->assertDontSee($label);
     }
 
     public function test_business_type_is_required_and_must_be_known(): void

@@ -11,15 +11,19 @@ use App\Services\Ai\AiCustomerService;
 use App\Services\Ai\AiSettingsService;
 use App\Services\Ai\Gateway\SourceGuard;
 use Closure;
+use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
+use Filament\Support\Icons\Heroicon;
 use Livewire\Component;
 
 /**
@@ -143,6 +147,7 @@ class AiCustomerForm
                     ]),
                 Section::make('Fonctions et modèles')
                     ->description('Une fonction sans modèle n’est pas incluse dans la formule du client.')
+                    ->headerActions([self::recommendedFeaturesAction()])
                     ->columns(2)
                     ->columnSpanFull()
                     ->schema(fn (?AiCustomer $record): array => self::featureSelects($record ?? new AiCustomer)),
@@ -176,6 +181,27 @@ class AiCustomerForm
     }
 
     /**
+     * Fill in the functions and models recommended for the business type; the
+     * other functions are left as they are, and nothing is saved.
+     */
+    private static function recommendedFeaturesAction(): Action
+    {
+        return Action::make('applyRecommendedFeatures')
+            ->label('Appliquer la formule recommandée')
+            ->icon(Heroicon::OutlinedSparkles)
+            ->visible(fn (Get $get, ?AiCustomer $record): bool => self::isAgency()
+                && ! ($record?->is_internal ?? false)
+                && self::businessType($get)['recommended_features'] !== [])
+            ->action(function (Get $get, Set $set): void {
+                foreach (self::businessType($get)['recommended_features'] as $feature => $model) {
+                    $set("features.{$feature}", $model);
+                }
+
+                Notification::make()->title('Formule appliquée')->body('Vérifiez les modèles, puis enregistrez.')->success()->send();
+            });
+    }
+
+    /**
      * @return list<Select>
      */
     private static function featureSelects(AiCustomer $customer): array
@@ -197,7 +223,7 @@ class AiCustomerForm
     /**
      * Settings of the business type chosen in the form (not yet saved).
      *
-     * @return array{label: string, activity: string|null, rules: list<string>, site_text_kinds: array<string, string>, review_platforms: list<string>}
+     * @return array{label: string, activity: string|null, rules: list<string>, site_text_kinds: array<string, string>, review_platforms: list<string>, recommended_features: array<string, string>}
      */
     private static function businessType(Get $get): array
     {

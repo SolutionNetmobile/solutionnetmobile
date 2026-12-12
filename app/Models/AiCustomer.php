@@ -111,7 +111,7 @@ class AiCustomer extends Model
      * The settings of this customer's business type; a type removed from the
      * configuration leaves a neutral one (no rule, generic texts and platforms).
      *
-     * @return array{label: string, activity: string|null, rules: list<string>, site_text_kinds: array<string, string>, review_platforms: list<string>}
+     * @return array{label: string, activity: string|null, rules: list<string>, site_text_kinds: array<string, string>, review_platforms: list<string>, recommended_features: array<string, string>}
      */
     public function businessType(): array
     {
@@ -121,6 +121,7 @@ class AiCustomer extends Model
             'rules' => [],
             'site_text_kinds' => ['page' => 'une page du site', 'other' => 'un contenu du site'],
             'review_platforms' => ['google', 'other'],
+            'recommended_features' => [],
         ], config("ai.business_types.{$this->business_type}") ?? []);
     }
 
