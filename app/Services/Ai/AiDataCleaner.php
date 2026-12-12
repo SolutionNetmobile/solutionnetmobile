@@ -18,6 +18,11 @@ class AiDataCleaner
     public const string NAME_PLACEHOLDER = '[nom retiré]';
 
     /**
+     * Formatting kept in the fields sent as HTML; every other tag is removed.
+     */
+    private const array SIMPLE_TAGS = ['p', 'br', 'strong', 'b', 'em', 'i', 'a', 'h2', 'h3', 'ul', 'ol', 'li', 'blockquote'];
+
+    /**
      * Labelled plain-text fields; empty fields are left out.
      *
      * @param  array<string, string|null>  $fields
@@ -38,6 +43,42 @@ class AiDataCleaner
         $text = (string) preg_replace(['~<!--.*?-->~s', '~<(script|style)\b[^>]*>.*?</\1\s*>~is', '~</?[a-z][a-z0-9-]*(?:\s[^<>]*)?/?>~i'], '', $text);
         $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
+        return $this->withoutPrivateData($text, $keepPrices);
+    }
+
+    /**
+     * Same removals as clean(), but the simple formatting (titles, lists,
+     * bold, links) is kept.
+     */
+    public function cleanHtml(?string $value, bool $keepPrices = false): string
+    {
+        return $this->withoutPrivateData(str_ireplace(['&nbsp;', '&#160;', '&#xa0;'], ' ', $this->simpleHtml((string) $value)), $keepPrices);
+    }
+
+    /**
+     * HTML reduced to simple tags without attributes, except the address of
+     * links (web, e-mail, phone, page of the site, or a [[1]] marker).
+     */
+    public function simpleHtml(string $html): string
+    {
+        $html = (string) preg_replace(['~<!--.*?-->~s', '~<(script|style)\b[^>]*>.*?</\1\s*>~is'], '', $html);
+
+        return trim((string) preg_replace_callback('~<(/?)([a-z][a-z0-9-]*)((?:\s[^<>]*)?)/?>~i', function (array $tag): string {
+            $name = strtolower($tag[2]);
+
+            if (! in_array($name, self::SIMPLE_TAGS, true)) {
+                return '';
+            }
+
+            $isSafeLink = $name === 'a' && $tag[1] === ''
+                && preg_match('~\shref\s*=\s*(["\'])((?:https?://|mailto:|tel:|/|#|\[\[\d+\]\]).*?)\1~i', $tag[3], $link) === 1;
+
+            return $isSafeLink ? '<a href="'.str_replace('"', '&quot;', $link[2]).'">' : "<{$tag[1]}{$name}>";
+        }, $html));
+    }
+
+    private function withoutPrivateData(string $text, bool $keepPrices): string
+    {
         $text = (string) preg_replace([
             '/[\w.+-]+@[\w-]+(\.[\w-]+)+/u',
             '/\+\d{1,3}[\s.-]?(?:\(0\)[\s.-]?)?\d(?:[\s.-]?\d){7,12}(?!\d)/u',

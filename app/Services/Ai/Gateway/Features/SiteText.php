@@ -4,12 +4,14 @@ namespace App\Services\Ai\Gateway\Features;
 
 use App\Models\AiCustomer;
 use App\Services\Ai\AiTask;
+use Illuminate\Support\Fluent;
 use Illuminate\Validation\Rule;
 
 /**
  * Text of a website element (dish, destination, product, page…), written or
  * rewritten from the customer's notes. The elements offered depend on the
- * customer's business type. Prices are removed.
+ * customer's business type. Prices are removed. With "fields", a whole record
+ * (title, summary, formatted text, SEO…) is written in one request.
  */
 class SiteText extends GatewayFeatureBase
 {
@@ -28,16 +30,23 @@ class SiteText extends GatewayFeatureBase
     {
         return [
             'kind' => ['required', 'string', Rule::in(array_keys($customer->businessType()['site_text_kinds']))],
-            'name' => ['nullable', 'string', 'max:150'],
-            'notes' => ['required_without:current_text', 'nullable', 'string', 'max:4000'],
+            'name' => ['required_with:fields', 'nullable', 'string', 'max:150'],
+            'notes' => ['required_without_all:current_text,fields', 'nullable', 'string', 'max:4000'],
             'current_text' => ['nullable', 'string', 'max:10000'],
             'length' => ['sometimes', 'string', 'in:'.implode(',', array_keys(self::LENGTHS))],
+            ...$this->fieldsRules(textRequired: false),
+            ...$this->editorialRules(),
             ...$this->localesRules(),
+            'locales' => ['sometimes', 'array', 'min:1', Rule::when(fn (Fluent $input): bool => filled($input->get('fields')), 'max:1', 'max:5')],
         ];
     }
 
     public function task(AiCustomer $customer, array $input): AiTask
     {
+        if (filled($input['fields'] ?? null)) {
+            return $this->recordTask($customer, $input);
+        }
+
         $length = self::LENGTHS[$input['length'] ?? 'medium'];
         $rewrite = filled($input['current_text'] ?? null);
 
@@ -48,11 +57,13 @@ class SiteText extends GatewayFeatureBase
                 $rewrite ? 'en améliorant le texte actuel fourni, sans en perdre les informations exactes.' : 'à partir des éléments fournis.',
                 "Longueur du texte : {$length}. Propose aussi un titre court (70 caractères au plus).",
                 'Texte brut, sans balise HTML ni Markdown.',
+                $this->editorialInstruction($input),
             ]),
             data: $this->data([
                 'Nom' => $input['name'] ?? null,
                 'Éléments fournis' => $input['notes'] ?? null,
                 'Texte actuel' => $input['current_text'] ?? null,
+                ...$this->editorialFields($input),
             ]),
             localeSchema: $this->objectSchema(['title' => ['type' => 'string'], 'text' => ['type' => 'string']]),
             locales: $this->locales($input),
@@ -61,6 +72,32 @@ class SiteText extends GatewayFeatureBase
 
     public function present(array $answer, array $input): array
     {
-        return ['texts' => $answer];
+        return filled($input['fields'] ?? null)
+            ? ['fields' => $this->presentFields($answer, $input['fields'])]
+            : ['texts' => $answer];
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     */
+    private function recordTask(AiCustomer $customer, array $input): AiTask
+    {
+        return new AiTask(
+            feature: $this->feature(),
+            instructions: implode(' ', [
+                'Rédige les champs demandés de la fiche de '.$customer->businessType()['site_text_kinds'][$input['kind']].' pour le site internet du client.',
+                'Un champ déjà rempli est à améliorer sans en perdre les informations exactes ; un champ « (vide) » est à écrire à partir des éléments fournis.',
+                'Les champs se complètent : ne répète pas les mêmes phrases de l’un à l’autre. S’il y a peu d’éléments, écris court plutôt que d’inventer ou de rester général.',
+                $this->fieldsInstruction(),
+                $this->editorialInstruction($input),
+            ]),
+            data: $this->data([
+                'Nom' => $input['name'],
+                'Éléments fournis' => $input['notes'] ?? null,
+                ...$this->editorialFields($input),
+            ])."\n\n".$this->fieldsData($input['fields']),
+            localeSchema: $this->fieldsSchema($input['fields']),
+            locales: $this->locales($input),
+        );
     }
 }

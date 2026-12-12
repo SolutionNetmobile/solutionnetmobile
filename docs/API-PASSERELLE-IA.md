@@ -168,8 +168,19 @@ Une valeur hors de la liste du client est refusée (`422 invalid_request`). D'au
 - Chaque fonction doit être incluse dans la formule du client (`GET /compte` liste celles qui le sont), sinon `403 feature_not_granted`.
 - **Langues** : `locales` (ou `target_locales` pour la traduction) est une liste de codes parmi `fr`, `en`, `es`, `de`, `it`, `nl`, `pt`, sans doublon ; `["fr"]` par défaut. La réponse contient une entrée par langue demandée, dans le même ordre.
 - **Données retirées avant l'envoi à Claude** : e-mails et numéros de téléphone toujours (remplacés par `[e-mail retiré]`, `[téléphone retiré]`) ; montants sauf pour `translation` et `social_post` (conservés par défaut, voir `prices`) (`[montant retiré]`) ; comptes mentionnés (`@nom`) pour `comment_reply` ; nom de l'auteur pour `review_reply` (`[nom retiré]`). Le HTML est réduit à du texte brut.
-- **Ton et faits** : `social_post`, `social_hooks`, `comment_reply` et `social_plan` acceptent deux champs facultatifs, `tone` (texte ≤ 4 000, style souhaité) et `facts` (texte ≤ 4 000, un fait par ligne). Ils s'ajoutent aux réglages éditoriaux tenus par Netmobile ; la charte Netmobile reste prioritaire.
-- Textes de réponse en texte brut, sans HTML ni Markdown. Champs inconnus ignorés.
+- **Ton et faits** : `site_text`, `social_post`, `social_hooks`, `comment_reply` et `social_plan` acceptent deux champs facultatifs, `tone` (texte ≤ 4 000, style souhaité) et `facts` (texte ≤ 4 000, un fait par ligne). Ils s'ajoutent aux réglages éditoriaux tenus par Netmobile ; la charte Netmobile reste prioritaire.
+- Textes de réponse en texte brut, sans HTML ni Markdown, sauf les champs demandés en `html` (ci-dessous). Champs inconnus ignorés.
+- **Fiche entière (`fields`)** : `site_text` et `translation` acceptent une liste de 1 à 40 champs traités en une seule demande, 8 000 caractères au total, dans une seule langue. La réponse est alors `{ "data": { "fields": { "en": { "title": "…", "body": "<p>…</p>" } } } }`, avec les mêmes clés.
+
+| Champ de `fields[]` | Type | Obligatoire | Description |
+|---|---|---|---|
+| `key` | texte | oui | Clé reprise dans la réponse : minuscules, chiffres et `_`, 40 caractères au plus, sans doublon |
+| `label` | texte ≤ 100 | oui | Nom du champ, par exemple « Résumé » |
+| `text` | texte | pour `translation` | Texte actuel ; vide = à écrire (`site_text`) |
+| `format` | texte | non | `text` (par défaut) ou `html` : balises `p br strong em a h2 h3 ul ol li blockquote` conservées, les autres retirées |
+| `max` | entier 10–5 000 | non | Longueur maximale visée en caractères : à contrôler à la réception |
+
+  Pour garder vos liens et vos coordonnées, remplacez-les avant l'envoi par des repères `[[1]]`, `[[2]]`… (`<a href="[[1]]">` compris) : ils reviennent à leur place dans la réponse.
 - Un contenu trop long après nettoyage : `422 input_too_long`.
 
 ### `POST /site_text` — textes du site
@@ -179,11 +190,13 @@ Rédige ou réécrit le texte d'un élément du site (plat, destination, produit
 | Champ | Type | Obligatoire | Description |
 |---|---|---|---|
 | `kind` | texte | oui | Un élément de `business_type.site_text_kinds` (`GET /compte`), par exemple `dish` pour un restaurant ou `destination` pour un chauffeur privé |
-| `name` | texte ≤ 150 | non | Nom de l'élément |
-| `notes` | texte ≤ 4 000 | oui sans `current_text` | Éléments à exploiter (ingrédients, points forts…) |
+| `name` | texte ≤ 150 | avec `fields` | Nom de l'élément |
+| `notes` | texte ≤ 4 000 | oui sans `current_text` ni `fields` | Éléments à exploiter (ingrédients, points forts…) |
 | `current_text` | texte ≤ 10 000 | non | Texte actuel à améliorer |
-| `length` | texte | non | `short` (≤ 300 caractères), `medium` (400–900, par défaut), `long` (1 200–2 500) |
-| `locales` | liste ≤ 5 | non | Langues voulues |
+| `length` | texte | non | `short` (≤ 300 caractères), `medium` (400–900, par défaut), `long` (1 200–2 500) ; sans effet avec `fields` |
+| `fields` | liste | non | Fiche entière : voir les règles communes |
+| `tone`, `facts` | textes | non | Voir les règles communes |
+| `locales` | liste ≤ 5 (1 avec `fields`) | non | Langues voulues |
 
 ```json
 { "data": { "texts": { "fr": { "title": "Tarte Tatin maison", "text": "…" } } }, "meta": { … } }
@@ -308,8 +321,9 @@ Traduction fidèle : rien n'est résumé ni ajouté ; mise en forme, noms propre
 
 | Champ | Type | Obligatoire | Description |
 |---|---|---|---|
-| `text` | texte ≤ 5 000 | oui | Texte à traduire ; découpez les textes plus longs |
-| `target_locales` | liste de 1 à 3 | oui | Langues cibles |
+| `text` | texte ≤ 5 000 | oui sans `fields` | Texte à traduire ; découpez les textes plus longs |
+| `fields` | liste | non | Fiche entière : voir les règles communes |
+| `target_locales` | liste de 1 à 3 (1 avec `fields`) | oui | Langues cibles |
 | `source_locale` | texte | non | Langue d'origine si elle est connue |
 | `context` | texte ≤ 300 | non | Contexte utile au vocabulaire (« carte d'un restaurant ») |
 
@@ -380,3 +394,4 @@ curl https://recette.solution-netmobile.fr/api/v1/ia/compte \
 | v1.1 | 2026-12-06 | Types de client : `business_type` dans `GET /compte` ; `kind` (`site_text`) et `platform` (`review_reply`) dépendent du type. Contrat inchangé pour les restaurants. |
 | v1.2 | 2026-12-06 | Adresses d'origine autorisées par jeton (`403 source_not_allowed`). |
 | v1.3 | 2026-12-12 | Cinq fonctions : `social_hooks`, `comment_reply`, `social_plan`, `social_review`, `image_alt_text`. `social_post` accepte `prices`, `call_to_action`, `tone` et `facts`, et `details` jusqu'à 8 000 caractères. |
+| v1.4 | 2026-12-12 | `site_text` et `translation` acceptent `fields` (fiche entière, mise en forme conservée). `site_text` accepte `tone` et `facts`. Demandes existantes inchangées. |

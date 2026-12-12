@@ -95,6 +95,80 @@ class AiGatewayFeaturesTest extends TestCase
             ->assertJsonStructure(['error' => ['details' => ['kind', 'locales.0']]]);
     }
 
+    public function test_site_text_writes_the_fields_of_a_record_in_one_request(): void
+    {
+        $this->customer = ['name' => 'Private VTC', 'business_type' => 'private_driver'];
+        $this->claudeAnswers(json_encode(['fr' => [
+            'excerpt' => 'Transferts vers Megève.',
+            'body' => '<h2 class="x">Accès</h2><p onclick="a()">Par <a href="[[1]]" target="_blank">la route</a> <a href="javascript:x">ici</a></p><script>x()</script>',
+        ]]));
+
+        $this->callFeature('site_text', [
+            'kind' => 'destination',
+            'name' => 'Megève',
+            'notes' => 'Altitude : 1113 m',
+            'tone' => 'Sobre et précis.',
+            'facts' => 'Accueil avec pancarte.',
+            'fields' => [
+                ['key' => 'excerpt', 'label' => 'Résumé', 'max' => 300],
+                ['key' => 'body', 'label' => 'Texte', 'format' => 'html', 'text' => '<h2 style="a">Accès</h2><div>Dès 90 € au 04&nbsp;78 12 34 56, <a class="b" href="[[1]]">la route</a></div>'],
+            ],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data', ['fields' => ['fr' => [
+                'excerpt' => 'Transferts vers Megève.',
+                'body' => '<h2>Accès</h2><p>Par <a href="[[1]]">la route</a> <a>ici</a></p>',
+            ]]]);
+
+        $this->assertStringContainsString("Champ excerpt — Résumé (texte brut, 300 caractères au plus) :\n(vide)", $this->sent->text);
+        $this->assertStringContainsString("Champ body — Texte (HTML simple) :\n<h2>Accès</h2>Dès [montant retiré] au [téléphone retiré], <a href=\"[[1]]\">la route</a>", $this->sent->text);
+        $this->assertStringContainsString('Altitude : 1113 m', $this->sent->text);
+        $this->assertStringContainsString('Sobre et précis.', $this->sent->text);
+        $this->assertStringContainsString('Accueil avec pancarte.', $this->sent->text);
+        $this->assertSame(['excerpt', 'body'], $this->sent->schema['properties']['fr']['required']);
+    }
+
+    public function test_translation_translates_the_fields_of_a_record_in_one_request(): void
+    {
+        $this->claudeAnswers('{"en":{"title":"Set menu","body":"<p>From <strong>€24</strong></p>"}}');
+
+        $this->callFeature('translation', [
+            'source_locale' => 'fr',
+            'target_locales' => ['en'],
+            'fields' => [
+                ['key' => 'title', 'label' => 'Titre', 'text' => 'Menu du jour', 'max' => 150],
+                ['key' => 'body', 'label' => 'Texte', 'text' => '<p>Dès <strong>24 €</strong></p>', 'format' => 'html'],
+            ],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data', ['fields' => ['en' => ['title' => 'Set menu', 'body' => '<p>From <strong>€24</strong></p>']]]);
+
+        $this->assertStringContainsString('<p>Dès <strong>24 €</strong></p>', $this->sent->text);
+        $this->assertStringNotContainsString('Texte à traduire', $this->sent->text);
+    }
+
+    public function test_invalid_fields_are_refused_before_calling_claude(): void
+    {
+        $this->claudeIsNotCalled();
+        $title = ['key' => 'title', 'label' => 'Titre', 'text' => 'Bonjour'];
+        $refused = [
+            'fields.0.key' => ['fields' => [[...$title, 'key' => 'Titre FR']]],
+            'fields.1.key' => ['fields' => [$title, $title]],
+            'fields.0.text' => ['fields' => [['key' => 'title', 'label' => 'Titre']]],
+            'fields' => ['fields' => [[...$title, 'text' => str_repeat('a', 8001)]]],
+            'target_locales' => ['fields' => [$title], 'target_locales' => ['en', 'de']],
+            'text' => [],
+        ];
+
+        foreach ($refused as $error => $body) {
+            $response = $this->callFeature('translation', ['target_locales' => ['en'], ...$body], 'cle-'.md5($error))->assertStatus(422);
+            $this->assertArrayHasKey($error, $response->json('error.details'));
+        }
+
+        $response = $this->callFeature('site_text', ['kind' => 'dish', 'fields' => [['key' => 'title', 'label' => 'Titre']]], 'cle-site-text')->assertStatus(422);
+        $this->assertArrayHasKey('name', $response->json('error.details'));
+    }
+
     public function test_social_post_keeps_prices_and_returns_the_variants_asked_for(): void
     {
         $this->claudeAnswers('{"fr":{"posts":["Premier #menu","Second","Troisième en trop"]}}');

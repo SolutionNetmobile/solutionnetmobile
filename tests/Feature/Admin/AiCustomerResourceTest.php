@@ -98,7 +98,7 @@ class AiCustomerResourceTest extends TestCase
             ->assertHasNoFormErrors();
 
         $this->assertEqualsCanonicalizing(
-            ['translation', 'social_post', 'social_hooks', 'comment_reply', 'social_plan', 'social_review', 'image_alt_text'],
+            ['translation', 'social_post', 'social_hooks', 'comment_reply', 'social_plan', 'social_review', 'image_alt_text', 'site_text'],
             array_keys($customer->refresh()->features),
         );
         $this->assertSame('claude-haiku-5-5', $customer->modelFor('image_alt_text'));

@@ -112,7 +112,7 @@ return [
             'label' => 'Traductions',
             'max_tokens' => 6000,
             'effort' => 'low',
-            'max_input_bytes' => 6000,
+            'max_input_bytes' => 16000,
             'keeps_prices' => true,
             'handler' => Translation::class,
         ],
@@ -255,6 +255,8 @@ return [
                 'social_plan' => 'claude-opus-5-5',
                 'social_review' => 'claude-opus-5-5',
                 'image_alt_text' => 'claude-haiku-5-5',
+                'site_text' => 'claude-opus-5-5',
+                'translation' => 'claude-haiku-5-5',
             ],
         ],
         'restaurant' => [
